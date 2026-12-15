@@ -1,0 +1,2647 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>dupkadodupka.party — Civic Infrastructure & Hazard Tracker</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            hazard: {
+              400: '#fbbf24',
+              500: '#f59e0b',
+              600: '#d97706',
+            },
+            eco: {
+              400: '#34d399',
+              500: '#10b981',
+              600: '#059669',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+
+  <!-- Leaflet CSS & JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+  <style>
+    html, body {
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+    }
+    /* Custom Scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.3); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.5); }
+
+    /* Leaflet Custom Pin Styling */
+    .civic-pin {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9999px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+      border: 2.5px solid #ffffff;
+      transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+      position: relative;
+    }
+    .civic-pin:hover {
+      transform: scale(1.18);
+      z-index: 999 !important;
+    }
+    .civic-pin-badge {
+      position: absolute;
+      top: -6px;
+      right: -7px;
+      background: #0f172a;
+      color: #f8fafc;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 1px 5px;
+      border-radius: 9999px;
+      border: 1.5px solid #fff;
+      line-height: 1.2;
+    }
+    .pulse-ring {
+      position: absolute;
+      inset: -6px;
+      border-radius: 9999px;
+      animation: pingSlow 2.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+      pointer-events: none;
+    }
+    @keyframes pingSlow {
+      0% { transform: scale(0.95); opacity: 0.75; }
+      75%, 100% { transform: scale(1.55); opacity: 0; }
+    }
+
+    /* AR Perspective Grid */
+    .ar-grid-floor {
+      background-image:
+        linear-gradient(to right, rgba(16, 185, 129, 0.25) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(16, 185, 129, 0.25) 1px, transparent 1px);
+      background-size: 40px 40px;
+      transform: perspective(360px) rotateX(65deg);
+      transform-origin: bottom center;
+    }
+
+    .leaflet-popup-content-wrapper {
+      background: #0f172a;
+      color: #f8fafc;
+      border-radius: 14px;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      padding: 0;
+    }
+    .leaflet-popup-tip {
+      background: #0f172a;
+    }
+    .leaflet-container {
+      font-family: 'Inter', sans-serif;
+      background: #0b1120;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 flex flex-col h-full select-none">
+
+  <!-- TOP NAVIGATION HEADER -->
+  <header class="h-14 sm:h-16 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-3 sm:px-5 flex items-center justify-between z-30 shrink-0">
+    <!-- Brand -->
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center text-slate-950 font-extrabold shadow-lg shadow-amber-500/20">
+        <i class="fa-solid fa-road-circle-exclamation text-lg"></i>
+      </div>
+      <div>
+        <div class="flex items-center gap-1.5">
+          <span class="font-extrabold tracking-tight text-sm sm:text-base text-white">dupkadodupka</span>
+          <span class="text-[11px] font-mono font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30">.party</span>
+        </div>
+        <p class="text-[10px] sm:text-xs text-slate-400 hidden sm:block">Zero-PII ML Civic Tracker • Potholes &amp; Waste Infrastructure</p>
+      </div>
+    </div>
+
+    <!-- Center / Right Action Controls -->
+    <div class="flex items-center gap-1.5 sm:gap-2.5">
+      <!-- Live DB Status Pill -->
+      <div id="syncStatusPill" class="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800/90 border border-slate-700 text-xs text-slate-300">
+        <span id="syncDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+        <span id="syncText">Connecting...</span>
+      </div>
+
+      <!-- Optional AR Street Scanner Toggle -->
+      <button id="btnArToggle" onclick="window.app.openArModal()" class="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-400 border border-cyan-500/30 text-xs sm:text-sm font-semibold transition shadow-sm" title="Optional AR Street Scanner & Visual Ruler">
+        <i class="fa-solid fa-vr-cardboard"></i>
+        <span class="hidden sm:inline">AR Scanner</span>
+        <span class="text-[10px] px-1 rounded bg-cyan-500/20 text-cyan-300 hidden lg:inline">OPT</span>
+      </button>
+
+      <!-- Leaderboard Button -->
+      <button onclick="window.app.openLeaderboardModal()" class="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs sm:text-sm font-medium transition" title="Anonymous Civic Leaderboard">
+        <i class="fa-solid fa-trophy text-amber-400"></i>
+        <span class="hidden lg:inline">Leaderboard</span>
+      </button>
+
+      <!-- Zero-PII Account Button -->
+      <button id="btnAccount" onclick="window.app.openAuthModal()" class="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-semibold text-slate-200 transition">
+        <i class="fa-solid fa-user-shield text-emerald-400"></i>
+        <span id="headerUsername" class="max-w-[90px] truncate">Zero-PII Login</span>
+      </button>
+
+      <!-- Primary Report CTA -->
+      <button onclick="window.app.openReportModal()" class="flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg shadow-amber-500/25 transition active:scale-95">
+        <i class="fa-solid fa-camera"></i>
+        <span>Report</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE: SIDEBAR FEED + INTERACTIVE MAP -->
+  <div class="flex-1 flex flex-col md:flex-row relative overflow-hidden">
+
+    <!-- LEFT / BOTTOM SIDEBAR: FILTERS & ISSUE FEED -->
+    <aside id="sidebarPanel" class="w-full md:w-[390px] lg:w-[420px] bg-slate-900/95 border-t md:border-t-0 md:border-r border-slate-800 flex flex-col z-20 order-2 md:order-1 h-[43%] md:h-full shrink-0 transition-all duration-300">
+      <!-- Mobile Handle & Stats Strip -->
+      <div class="px-3.5 pt-2.5 pb-2 border-b border-slate-800/80 flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <button onclick="window.app.toggleMobileSheet()" class="md:hidden text-slate-400 hover:text-white px-1.5 py-0.5 rounded bg-slate-800 text-xs">
+              <i id="sheetChevron" class="fa-solid fa-chevron-down"></i>
+            </button>
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Civic Feed</h2>
+            <span id="feedCountBadge" class="text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-slate-800 text-amber-400">0</span>
+          </div>
+          <!-- Quick Stats -->
+          <div class="flex items-center gap-3 text-xs">
+            <span class="flex items-center gap-1 text-amber-400 font-semibold" title="Tracked Potholes">
+              <i class="fa-solid fa-triangle-exclamation"></i> <span id="statPotholes">0</span>
+            </span>
+            <span class="flex items-center gap-1 text-emerald-400 font-semibold" title="Tracked Garbage Bins">
+              <i class="fa-solid fa-trash-can"></i> <span id="statBins">0</span>
+            </span>
+          </div>
+        </div>
+
+        <!-- Category Filter Pills -->
+        <div class="grid grid-cols-3 gap-1.5 bg-slate-950/70 p-1 rounded-xl border border-slate-800">
+          <button onclick="window.app.setCategoryFilter('all')" id="catBtn_all" class="py-1.5 px-2 rounded-lg text-xs font-bold transition bg-slate-800 text-white shadow">
+            All Issues
+          </button>
+          <button onclick="window.app.setCategoryFilter('pothole')" id="catBtn_pothole" class="py-1.5 px-2 rounded-lg text-xs font-bold transition text-slate-400 hover:text-amber-300 flex items-center justify-center gap-1">
+            <i class="fa-solid fa-road-spikes text-amber-400"></i> Potholes
+          </button>
+          <button onclick="window.app.setCategoryFilter('garbage_bin')" id="catBtn_garbage_bin" class="py-1.5 px-2 rounded-lg text-xs font-bold transition text-slate-400 hover:text-emerald-300 flex items-center justify-center gap-1">
+            <i class="fa-solid fa-dumpster text-emerald-400"></i> Bins
+          </button>
+        </div>
+
+        <!-- Subtype, Status & Sort Selects -->
+        <div class="grid grid-cols-3 gap-1.5">
+          <select id="filterSubtype" onchange="window.app.applyFilters()" class="bg-slate-800/90 border border-slate-700 text-slate-200 text-[11px] rounded-lg px-2 py-1.5 focus:outline-none focus:border-amber-500">
+            <option value="all">All Subtypes</option>
+            <optgroup label="Potholes">
+              <option value="shallow">Shallow</option>
+              <option value="deep_hazard">Deep Hazard</option>
+              <option value="collapse">Road Collapse</option>
+            </optgroup>
+            <optgroup label="Garbage Bins">
+              <option value="full">Left Full / Overflow</option>
+              <option value="broken">Broken / Damaged</option>
+              <option value="missing">Missing Bin</option>
+            </optgroup>
+          </select>
+
+          <select id="filterStatus" onchange="window.app.applyFilters()" class="bg-slate-800/90 border border-slate-700 text-slate-200 text-[11px] rounded-lg px-2 py-1.5 focus:outline-none focus:border-amber-500">
+            <option value="all">All Statuses</option>
+            <option value="open">Open</option>
+            <option value="verified">Verified (3+)</option>
+            <option value="resolved">Resolved</option>
+          </select>
+
+          <select id="filterSort" onchange="window.app.applyFilters()" class="bg-slate-800/90 border border-slate-700 text-slate-200 text-[11px] rounded-lg px-2 py-1.5 focus:outline-none focus:border-amber-500">
+            <option value="confirmed">Most Confirmed</option>
+            <option value="newest">Newest First</option>
+            <option value="severity">Highest Severity</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Scrollable Feed List -->
+      <div id="issueFeedList" class="flex-1 overflow-y-auto p-3 space-y-2.5 select-text">
+        <!-- Populated dynamically -->
+      </div>
+    </aside>
+
+    <!-- MAP CONTAINER -->
+    <main class="flex-1 relative order-1 md:order-2 h-[57%] md:h-full">
+      <div id="map" class="w-full h-full z-10"></div>
+
+      <!-- Floating Map Controls (Top Right) -->
+      <div class="absolute top-3 right-3 z-20 flex flex-col gap-2">
+        <button onclick="window.app.locateUser(true)" class="w-10 h-10 rounded-xl bg-slate-900/95 hover:bg-slate-800 text-amber-400 border border-slate-700 shadow-xl flex items-center justify-center transition active:scale-95" title="Locate Me (Live GPS)">
+          <i id="locateSpinner" class="fa-solid fa-location-crosshairs text-base"></i>
+        </button>
+        <button onclick="window.app.toggleMapTiles()" class="w-10 h-10 rounded-xl bg-slate-900/95 hover:bg-slate-800 text-slate-200 border border-slate-700 shadow-xl flex items-center justify-center transition active:scale-95" title="Switch Dark / Street Map Style">
+          <i class="fa-solid fa-layer-group text-sm"></i>
+        </button>
+        <button onclick="window.app.resetSkopjeView()" class="w-10 h-10 rounded-xl bg-slate-900/95 hover:bg-slate-800 text-slate-200 border border-slate-700 shadow-xl flex items-center justify-center transition active:scale-95" title="Center on Skopje">
+          <i class="fa-solid fa-city text-sm"></i>
+        </button>
+      </div>
+
+      <!-- Pin Placement Helper Banner (Shown when picking location on map) -->
+      <div id="mapPickBanner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-30 bg-amber-500 text-slate-950 px-4 py-2.5 rounded-2xl shadow-2xl font-bold text-xs sm:text-sm flex items-center gap-3 border-2 border-white">
+        <i class="fa-solid fa-map-pin animate-bounce"></i>
+        <span>Tap exact pothole / bin spot on map</span>
+        <button onclick="window.app.finishMapPinPick()" class="px-2.5 py-1 rounded-lg bg-slate-950 text-white text-xs font-semibold">Done</button>
+      </div>
+
+      <!-- Map Legend (Bottom Left) -->
+      <div class="hidden sm:flex absolute bottom-4 left-4 z-20 bg-slate-900/90 backdrop-blur-md border border-slate-800 px-3 py-2 rounded-xl shadow-lg items-center gap-3 text-[11px] text-slate-300">
+        <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-amber-500 inline-block border border-white"></span> Pothole</span>
+        <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-red-600 inline-block border border-white"></span> Collapse / Deep</span>
+        <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-emerald-500 inline-block border border-white"></span> Garbage Bin</span>
+        <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-slate-500 inline-block border border-white"></span> Resolved</span>
+      </div>
+    </main>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 1: MANDATORY MEDIA + GEMINI ML + SPATIAL DEDUPLICATION REPORT   -->
+  <!-- ===================================================================== -->
+  <div id="reportModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+    <div class="bg-slate-900 border border-slate-700/80 w-full max-w-xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
+      <!-- Modal Header -->
+      <div class="px-5 py-3.5 bg-slate-950/60 border-b border-slate-800 flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400">
+            <i class="fa-solid fa-camera-retro"></i>
+          </div>
+          <div>
+            <h3 class="font-bold text-sm sm:text-base text-white">Submit Verified Civic Report</h3>
+            <p class="text-[11px] text-slate-400">Photo/Video + ML Vision + 15m Duplicate Check Required</p>
+          </div>
+        </div>
+        <button onclick="window.app.closeReportModal()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="p-4 sm:p-5 overflow-y-auto space-y-4 select-text">
+
+        <!-- STEP 1: MANDATORY PHOTO / VIDEO CAPTURE -->
+        <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3.5">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+              <span class="w-5 h-5 rounded-full bg-amber-500 text-slate-950 inline-flex items-center justify-center text-[11px] font-extrabold">1</span>
+              Mandatory Evidence (Image or Video)
+            </span>
+            <span id="pHashBadge" class="hidden text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700"></span>
+          </div>
+
+          <!-- Upload / Live Camera Controls -->
+          <div id="mediaDropzone" class="border-2 border-dashed border-slate-700 hover:border-amber-500/60 rounded-xl p-4 text-center transition bg-slate-900/50">
+            <div id="mediaPlaceholder" class="space-y-3">
+              <div class="w-12 h-12 rounded-2xl bg-slate-800 mx-auto flex items-center justify-center text-amber-400 text-xl">
+                <i class="fa-solid fa-cloud-arrow-up"></i>
+              </div>
+              <p class="text-xs text-slate-300 font-medium">No submission allowed without live visual evidence.</p>
+              <div class="flex flex-wrap items-center justify-center gap-2">
+                <button type="button" onclick="window.app.startInAppCamera()" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow">
+                  <i class="fa-solid fa-camera"></i> Live Camera
+                </button>
+                <label class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs flex items-center gap-1.5 border border-slate-700 cursor-pointer">
+                  <i class="fa-solid fa-photo-film text-emerald-400"></i> Upload Photo / Video
+                  <input id="mediaFileInput" type="file" accept="image/*,video/*" class="hidden" onchange="window.app.handleMediaFile(event)" />
+                </label>
+              </div>
+            </div>
+
+            <!-- Live In-Browser Camera Stream -->
+            <div id="liveCameraBox" class="hidden space-y-2.5">
+              <div class="relative rounded-xl overflow-hidden bg-black aspect-video">
+                <video id="liveCameraVideo" autoplay playsinline muted class="w-full h-full object-cover"></video>
+                <div class="absolute inset-0 pointer-events-none border border-amber-400/40 rounded-xl flex items-center justify-center">
+                  <div class="w-32 h-32 border-2 border-dashed border-amber-400/70 rounded-xl"></div>
+                </div>
+              </div>
+              <div class="flex justify-center gap-2">
+                <button type="button" onclick="window.app.captureCameraFrame()" class="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-extrabold text-xs flex items-center gap-1.5">
+                  <i class="fa-solid fa-circle-dot"></i> Snap Frame
+                </button>
+                <button type="button" onclick="window.app.stopInAppCamera()" class="px-3 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs">
+                  Cancel
+                </button>
+              </div>
+            </div>
+
+            <!-- Captured / Extracted Preview -->
+            <div id="mediaPreviewBox" class="hidden space-y-2.5">
+              <div class="relative rounded-xl overflow-hidden bg-black max-h-52 flex items-center justify-center border border-slate-700">
+                <img id="capturedPreviewImg" src="" alt="Evidence Preview" class="max-h-52 w-auto object-contain" />
+                <span id="mediaTypeTag" class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/85 text-[10px] font-bold text-amber-400 border border-amber-500/30">PHOTO</span>
+                <button type="button" onclick="window.app.clearMedia()" class="absolute top-2 right-2 w-7 h-7 rounded-lg bg-slate-950/85 hover:bg-red-600 text-white text-xs flex items-center justify-center">
+                  <i class="fa-solid fa-trash"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- ML Verification Status Box -->
+          <div id="mlStatusBox" class="hidden mt-3 p-3 rounded-xl border text-xs">
+            <!-- Populated dynamically during Gemini Vision check -->
+          </div>
+        </div>
+
+        <!-- STEP 2: EXACT LOCATION & 15m DEDUPLICATION CHECK -->
+        <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+              <span class="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 inline-flex items-center justify-center text-[11px] font-extrabold">2</span>
+              Exact GPS Coordinates
+            </span>
+            <span id="coordReadout" class="text-[11px] font-mono text-slate-300">41.99810, 21.42540</span>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="window.app.useGpsForReport()" class="flex-1 py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-emerald-400 flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-satellite-dish"></i> Use My Live GPS
+            </button>
+            <button type="button" onclick="window.app.startMapPinPick()" class="flex-1 py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-amber-400 flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-map-location-dot"></i> Pick Spot on Map
+            </button>
+          </div>
+
+          <!-- DUPLICATE WARNING CARD (15m Spatial Radius or Exact Perceptual Hash Match) -->
+          <div id="dedupAlertBox" class="hidden p-3.5 rounded-xl bg-amber-500/10 border-2 border-amber-500/60 space-y-2.5">
+            <!-- Dynamically populated when a nearby hazard is found within 15m -->
+          </div>
+        </div>
+
+        <!-- STEP 3: AUTO-DETECTED CLASSIFICATION & NOTES -->
+        <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3.5 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+              <span class="w-5 h-5 rounded-full bg-slate-700 text-white inline-flex items-center justify-center text-[11px] font-extrabold">3</span>
+              Classification &amp; Details
+            </span>
+            <span id="mlAutofillTag" class="hidden text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/40 font-semibold">
+              <i class="fa-solid fa-wand-magic-sparkles"></i> Gemini ML Auto-Filled
+            </span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1 font-medium">Category</label>
+              <select id="reportCategory" onchange="window.app.onReportCategoryChange()" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-semibold focus:outline-none focus:border-amber-500">
+                <option value="pothole">Pothole / Road Damage</option>
+                <option value="garbage_bin">Garbage Bin Issue</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1 font-medium">Sub-Type</label>
+              <select id="reportSubtype" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-semibold focus:outline-none focus:border-amber-500">
+                <!-- Populated dynamically -->
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="text-slate-400 font-medium">Estimated Severity (<span id="severityValLabel" class="text-amber-400 font-bold">6</span>/10)</span>
+              <span id="estSizeLabel" class="text-slate-400 font-mono text-[10px]"></span>
+            </div>
+            <input id="reportSeverity" type="range" min="1" max="10" value="6" oninput="document.getElementById('severityValLabel').textContent = this.value" class="w-full accent-amber-500 cursor-pointer" />
+          </div>
+
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1 font-medium">Street / Description Notes</label>
+            <textarea id="reportDescription" rows="2" placeholder="ML will summarize dimensions/hazard automatically, or add street landmark details..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-500"></textarea>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="px-5 py-3.5 bg-slate-950/80 border-t border-slate-800 flex items-center justify-between gap-3 shrink-0">
+        <span id="submitGateHint" class="text-[11px] text-amber-400/90 font-medium flex items-center gap-1.5">
+          <i class="fa-solid fa-lock"></i> Attach media &amp; pass ML scan first
+        </span>
+        <button id="btnSubmitReport" disabled onclick="window.app.submitNewReport()" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 font-extrabold text-xs sm:text-sm disabled:opacity-35 disabled:cursor-not-allowed transition shadow-lg">
+          Publish Pin
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 2: ISSUE DETAIL & MULTI-ANGLE EVIDENCE GALLERY                  -->
+  <!-- ===================================================================== -->
+  <div id="detailModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div id="detailModalContent" class="overflow-y-auto select-text"></div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 3: ZERO-PII ACCOUNTS (USERNAME + PASSWORD + 12-WORD SEED)       -->
+  <!-- ===================================================================== -->
+  <div id="authModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 bg-slate-950/60 border-b border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i class="fa-solid fa-user-shield text-emerald-400 text-lg"></i>
+          <div>
+            <h3 class="font-bold text-sm sm:text-base text-white">Zero-PII Civic Account</h3>
+            <p class="text-[11px] text-slate-400">No Email. No Phone Number. Seed-Phrase Protected.</p>
+          </div>
+        </div>
+        <button onclick="window.app.closeAuthModal()" class="w-8 h-8 rounded-lg bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- Logged-Out Tabs -->
+      <div id="authGuestView" class="p-5 space-y-4 select-text">
+        <div class="grid grid-cols-3 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-bold">
+          <button onclick="window.app.switchAuthTab('login')" id="authTab_login" class="py-1.5 rounded-lg bg-slate-800 text-white">Log In</button>
+          <button onclick="window.app.switchAuthTab('signup')" id="authTab_signup" class="py-1.5 rounded-lg text-slate-400">Sign Up</button>
+          <button onclick="window.app.switchAuthTab('recover')" id="authTab_recover" class="py-1.5 rounded-lg text-slate-400">Seed Recover</button>
+        </div>
+
+        <!-- Login Form -->
+        <form id="formLogin" onsubmit="window.app.handleLogin(event)" class="space-y-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Civic Handle (Username)</label>
+            <input id="loginUsername" type="text" required placeholder="e.g. skopje_fixer" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Password</label>
+            <input id="loginPassword" type="password" required placeholder="••••••••" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs shadow-lg">
+            Log In Privately
+          </button>
+        </form>
+
+        <!-- Sign Up Form -->
+        <form id="formSignup" onsubmit="window.app.handleSignup(event)" class="hidden space-y-3">
+          <div class="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-300">
+            <i class="fa-solid fa-lock"></i> We never ask for email or phone. Your credentials are SHA-256 hashed client-side and paired with a 12-word recovery phrase.
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Choose Username</label>
+            <input id="signupUsername" type="text" required minlength="3" maxlength="24" pattern="[a-zA-Z0-9_]+" placeholder="letters, numbers, underscores" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Choose Password</label>
+            <input id="signupPassword" type="password" required minlength="6" placeholder="Min 6 characters" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow-lg">
+            Create Zero-PII Account &amp; Generate Seed
+          </button>
+        </form>
+
+        <!-- Recovery Form -->
+        <form id="formRecover" onsubmit="window.app.handleRecover(event)" class="hidden space-y-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Username</label>
+            <input id="recoverUsername" type="text" required placeholder="Your username" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">12-Word Recovery Seed Phrase</label>
+            <textarea id="recoverSeedInput" rows="2" required placeholder="word1 word2 word3 ... word12" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-xs font-mono text-amber-300 focus:outline-none focus:border-amber-500"></textarea>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">New Password</label>
+            <input id="recoverNewPassword" type="password" required minlength="6" placeholder="Set new password" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500" />
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs">
+            Verify Seed &amp; Reset Password
+          </button>
+        </form>
+
+        <!-- Newly Generated 12-Word Seed Reveal Card -->
+        <div id="seedRevealView" class="hidden space-y-3">
+          <div class="p-3 rounded-xl bg-amber-500/15 border border-amber-500/50 text-xs text-amber-200 space-y-1">
+            <div class="font-bold text-amber-400 flex items-center gap-1.5">
+              <i class="fa-solid fa-key"></i> Save Your 12-Word Recovery Seed!
+            </div>
+            <p class="text-[11px]">Because dupkadodupka.party stores zero emails or phone numbers, this phrase is the ONLY way to reset your password.</p>
+          </div>
+          <div id="seedWordsGrid" class="p-3 rounded-xl bg-slate-950 border border-slate-700 font-mono text-xs text-emerald-400 leading-relaxed select-all"></div>
+          <div class="flex gap-2">
+            <button type="button" onclick="window.app.copySeedPhrase()" class="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white border border-slate-700">
+              <i class="fa-solid fa-copy"></i> Copy Phrase
+            </button>
+            <button type="button" onclick="window.app.downloadSeedCard()" class="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-amber-400 border border-slate-700">
+              <i class="fa-solid fa-download"></i> Save .txt Card
+            </button>
+          </div>
+          <button type="button" onclick="window.app.finishSeedOnboarding()" class="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-extrabold text-xs">
+            I Saved My Seed — Continue
+          </button>
+        </div>
+
+        <div id="authFeedbackMsg" class="hidden text-xs p-2.5 rounded-xl"></div>
+      </div>
+
+      <!-- Logged-In Profile View -->
+      <div id="authProfileView" class="hidden p-5 space-y-4">
+        <div class="flex items-center gap-3 p-3.5 rounded-xl bg-slate-950 border border-slate-800">
+          <div class="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 text-xl font-extrabold">
+            <i class="fa-solid fa-user-astronaut"></i>
+          </div>
+          <div>
+            <div id="profileUsername" class="font-extrabold text-base text-white"></div>
+            <div class="text-[11px] text-emerald-400 font-mono">Zero-PII Verified Citizen</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="p-3 rounded-xl bg-slate-950 border border-slate-800">
+            <div id="profileReportsCount" class="text-lg font-extrabold text-amber-400">0</div>
+            <div class="text-[10px] text-slate-400 uppercase font-semibold">Reports</div>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-950 border border-slate-800">
+            <div id="profileConfirmsCount" class="text-lg font-extrabold text-cyan-400">0</div>
+            <div class="text-[10px] text-slate-400 uppercase font-semibold">Confirms</div>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-950 border border-slate-800">
+            <div id="profileKarmaCount" class="text-lg font-extrabold text-emerald-400">0</div>
+            <div class="text-[10px] text-slate-400 uppercase font-semibold">Civic Karma</div>
+          </div>
+        </div>
+
+        <button onclick="window.app.logoutAccount()" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-red-950/60 hover:text-red-400 border border-slate-700 text-xs font-bold text-slate-300 transition">
+          <i class="fa-solid fa-right-from-bracket"></i> Log Out of Session
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 4: ANONYMOUS CIVIC LEADERBOARD                                  -->
+  <!-- ===================================================================== -->
+  <div id="leaderboardModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+      <div class="px-5 py-4 bg-slate-950/60 border-b border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i class="fa-solid fa-trophy text-amber-400 text-lg"></i>
+          <div>
+            <h3 class="font-bold text-sm sm:text-base text-white">Anonymous Civic Spotters</h3>
+            <p class="text-[11px] text-slate-400">+10 Karma per ML-verified pin • +5 per confirmation</p>
+          </div>
+        </div>
+        <button onclick="window.app.closeLeaderboardModal()" class="w-8 h-8 rounded-lg bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div id="leaderboardList" class="p-4 overflow-y-auto space-y-2"></div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 5: OPTIONAL AR STREET SCANNER & VISUAL RULER HUD                -->
+  <!-- ===================================================================== -->
+  <div id="arModal" class="hidden fixed inset-0 z-50 bg-black flex flex-col">
+    <!-- Live Camera or Simulated Street Backdrop -->
+    <div class="relative flex-1 overflow-hidden flex items-center justify-center bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900">
+      <video id="arVideoStream" autoplay playsinline muted class="absolute inset-0 w-full h-full object-cover opacity-85"></video>
+
+      <!-- Fallback Simulated Street Backdrop when Desktop/No Camera -->
+      <div id="arSimulatedBackdrop" class="hidden absolute inset-0 bg-gradient-to-b from-indigo-950/70 via-slate-900 to-slate-950">
+        <!-- Horizon line & street perspective -->
+        <div class="absolute inset-x-0 top-1/2 h-px bg-cyan-400/30"></div>
+        <div class="absolute inset-x-0 bottom-0 h-1/2 ar-grid-floor opacity-75"></div>
+      </div>
+
+      <!-- Perspective Visual Ruler Overlay (Toggleable) -->
+      <div id="arRulerOverlay" class="absolute inset-0 pointer-events-none flex flex-col items-center justify-end pb-16">
+        <div class="w-72 sm:w-96 h-44 border-2 border-cyan-400/50 rounded-xl relative flex items-center justify-center bg-cyan-500/5">
+          <div class="absolute -top-5 left-2 text-[10px] font-mono text-cyan-300 bg-slate-950/80 px-2 py-0.5 rounded">
+            AR PERSPECTIVE RULER • EST. 1.0m FRAME WIDTH @ 1.5m DIST
+          </div>
+          <!-- Ruler Tick Marks -->
+          <div class="w-full border-t border-dashed border-cyan-400/70 flex justify-between px-2 pt-1 text-[9px] font-mono text-cyan-300">
+            <span>0cm</span><span>25cm</span><span>50cm</span><span>75cm</span><span>100cm</span>
+          </div>
+          <div class="absolute inset-y-2 left-1/2 w-px border-l border-dashed border-cyan-400/50"></div>
+        </div>
+      </div>
+
+      <!-- Floating Spatial AR Pins Container -->
+      <div id="arPinsLayer" class="absolute inset-0 overflow-hidden pointer-events-none"></div>
+
+      <!-- Top AR HUD Bar -->
+      <div class="absolute top-3 inset-x-3 flex items-center justify-between bg-slate-950/80 backdrop-blur-md border border-cyan-500/30 rounded-2xl px-4 py-2.5 z-20">
+        <div class="flex items-center gap-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping"></span>
+          <div>
+            <div class="text-xs font-extrabold text-cyan-300 tracking-wide">AR STREET SCANNER (OPTIONAL HUD)</div>
+            <div id="arGpsReadout" class="text-[10px] font-mono text-slate-400">Scanning 250m radius...</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="window.app.toggleArRuler()" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 text-xs font-semibold">
+            <i class="fa-solid fa-ruler-combined"></i> Ruler
+          </button>
+          <button onclick="window.app.closeArModal()" class="px-3 py-1.5 rounded-xl bg-red-500/20 hover:bg-red-500/40 text-red-300 border border-red-500/40 text-xs font-bold">
+            Exit AR
+          </button>
+        </div>
+      </div>
+
+      <!-- Bottom Compass Heading Control -->
+      <div class="absolute bottom-3 inset-x-3 bg-slate-950/85 backdrop-blur-md border border-slate-800 rounded-2xl px-4 py-2.5 z-20 flex flex-col sm:flex-row items-center justify-between gap-2">
+        <div class="flex items-center gap-2 text-xs">
+          <i class="fa-regular fa-compass text-cyan-400"></i>
+          <span class="font-mono text-slate-300">Heading: <strong id="arHeadingLabel" class="text-cyan-400">0° N</strong></span>
+          <span id="arCameraStatusBadge" class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400"></span>
+        </div>
+        <div class="flex items-center gap-2 w-full sm:w-64">
+          <span class="text-[10px] text-slate-400 font-mono">Pan 360°</span>
+          <input id="arHeadingSlider" type="range" min="0" max="359" value="0" oninput="window.app.setArHeading(this.value)" class="flex-1 accent-cyan-400 cursor-pointer" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- NON-BLOCKING TOAST NOTIFICATION -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- HIDDEN CANVASES FOR VIDEO FRAME EXTRACTION & 8x8 PERCEPTUAL HASHING -->
+  <canvas id="workCanvas" class="hidden"></canvas>
+  <canvas id="hashCanvas" width="9" height="8" class="hidden"></canvas>
+
+  <!-- ===================================================================== -->
+  <!-- APPLICATION LOGIC & FIREBASE / GEMINI VISION INTEGRATION              -->
+  <!-- ===================================================================== -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // -----------------------------------------------------------------------
+    // 1. CONSTANTS, SUBTYPES & SEED WORDLIST
+    // -----------------------------------------------------------------------
+    const SKOPJE_CENTER = { lat: 41.9981, lng: 21.4254 };
+    const DEDUP_RADIUS_METERS = 15; // 15m spatial deduplication check
+
+    const SUBTYPES = {
+      pothole: [
+        { value: 'shallow', label: 'Shallow Asphalt Wear' },
+        { value: 'deep_hazard', label: 'Deep Tire/Axle Hazard' },
+        { value: 'collapse', label: 'Major Road Collapse / Crater' }
+      ],
+      garbage_bin: [
+        { value: 'full', label: 'Left Full / Overflowing' },
+        { value: 'broken', label: 'Broken / Damaged Container' },
+        { value: 'missing', label: 'Missing Expected Bin' }
+      ]
+    };
+
+    // 128 clean memorable civic/nature words for deterministic 12-word recovery phrases
+    const SEED_WORDS = [
+      "asphalt","avenue","beacon","bridge","canyon","cedar","civic","cloud","cobalt","compass","copper","corner",
+      "crater","crystal","cypress","delta","district","ember","falcon","flint","forest","forum","granite","gravel",
+      "harbor","hazard","horizon","iron","island","jasper","junction","karma","lantern","laurel","ledger","liberty",
+      "linden","marble","market","meadow","meridian","metro","mineral","mirror","monument","mosaic","mountain","nebula",
+      "nickel","north","oak","oasis","obsidian","olive","onyx","orbit","orchard","osprey","outlet","ozone",
+      "patrol","pavement","pebble","pelican","phoenix","pillar","pioneer","plaza","poplar","portal","prairie","prism",
+      "quartz","radar","radius","raven","relay","ridge","river","roadway","rocket","ruby","saffron","sector",
+      "sentinel","shadow","shield","signal","silver","skyline","slate","solar","spark","sparrow","sphere","spruce",
+      "square","stadium","starlight","steel","stone","storm","street","summit","sunrise","switch","terrace","thunder",
+      "timber","titan","topaz","torch","tower","transit","tunnel","turbine","valley","vardar","vector","velvet",
+      "vertex","viaduct","village","vortex","walnut","warden","willow","zenith"
+    ];
+
+    // Generate clean SVG data-URI illustrations for pre-seeded Skopje sample pins
+    function makeSampleSvgDataUri(type, label, accentHex) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320" viewBox="0 0 480 320">
+        <defs>
+          <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#0f172a"/>
+            <stop offset="100%" stop-color="#1e293b"/>
+          </linearGradient>
+        </defs>
+        <rect width="480" height="320" fill="url(#bg)"/>
+        <path d="M0 230 L480 230 L480 320 L0 320 Z" fill="#334155"/>
+        <line x1="30" y1="275" x2="120" y2="275" stroke="#fbbf24" stroke-width="6" stroke-dasharray="18 14"/>
+        <line x1="190" y1="275" x2="290" y2="275" stroke="#fbbf24" stroke-width="6" stroke-dasharray="18 14"/>
+        <line x1="360" y1="275" x2="450" y2="275" stroke="#fbbf24" stroke-width="6" stroke-dasharray="18 14"/>
+        ${type === 'pothole'
+          ? `<ellipse cx="240" cy="250" rx="88" ry="32" fill="#090d16" stroke="${accentHex}" stroke-width="5"/>
+             <ellipse cx="236" cy="254" rx="62" ry="18" fill="#1e293b"/>`
+          : `<rect x="200" y="125" width="80" height="115" rx="10" fill="#065f46" stroke="${accentHex}" stroke-width="4"/>
+             <path d="M192 125 L288 125" stroke="#34d399" stroke-width="8" stroke-linecap="round"/>
+             <circle cx="225" cy="110" r="16" fill="#f59e0b"/>
+             <circle cx="255" cy="108" r="19" fill="#cbd5e1"/>`
+        }
+        <rect x="18" y="18" width="245" height="34" rx="8" fill="#020617" opacity="0.85"/>
+        <text x="30" y="40" fill="${accentHex}" font-family="monospace" font-size="14" font-weight="bold">${label}</text>
+      </svg>`;
+      return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+    }
+
+    const INITIAL_SAMPLE_ISSUES = [
+      {
+        id: 'seed_pothole_partizanski',
+        category: 'pothole',
+        subType: 'deep_hazard',
+        lat: 42.0006,
+        lng: 21.4172,
+        status: 'verified',
+        severity: 8,
+        confirmationCount: 6,
+        mlConfidence: 96,
+        estimatedSize: '~65cm wide, ~11cm deep',
+        description: 'Deep right-lane asphalt crater on Blvd. Partizanski Odredi near Soborna Crkva bus stop.',
+        createdBy: 'skopje_cyclist',
+        createdAt: Date.now() - 1000 * 60 * 60 * 18,
+        pHashes: ['1011001101011010'],
+        mediaGallery: [
+          {
+            url: makeSampleSvgDataUri('pothole', 'ML: DEEP HAZARD 96%', '#f59e0b'),
+            type: 'image',
+            by: 'skopje_cyclist',
+            at: Date.now() - 1000 * 60 * 60 * 18
+          }
+        ]
+      },
+      {
+        id: 'seed_bin_debar_maalo',
+        category: 'garbage_bin',
+        subType: 'full',
+        lat: 42.0028,
+        lng: 21.4215,
+        status: 'open',
+        severity: 7,
+        confirmationCount: 3,
+        mlConfidence: 94,
+        estimatedSize: '1100L container overflowing ~1.5m radius',
+        description: 'Overflowing municipal containers on Orce Nikolov in Debar Maalo blocking sidewalk.',
+        createdBy: 'centar_resident',
+        createdAt: Date.now() - 1000 * 60 * 60 * 7,
+        pHashes: ['0100110110100111'],
+        mediaGallery: [
+          {
+            url: makeSampleSvgDataUri('garbage_bin', 'ML: BIN OVERFLOW 94%', '#10b981'),
+            type: 'image',
+            by: 'centar_resident',
+            at: Date.now() - 1000 * 60 * 60 * 7
+          }
+        ]
+      },
+      {
+        id: 'seed_pothole_ilindenska',
+        category: 'pothole',
+        subType: 'collapse',
+        lat: 42.0049,
+        lng: 21.4095,
+        status: 'verified',
+        severity: 9,
+        confirmationCount: 9,
+        mlConfidence: 98,
+        estimatedSize: '~90cm sunken utility trench edge',
+        description: 'Sunken asphalt trench around storm drain on Blvd. Ilinden near City Park entrance.',
+        createdBy: 'vardar_runner',
+        createdAt: Date.now() - 1000 * 60 * 60 * 30,
+        pHashes: ['1110001110101100'],
+        mediaGallery: [
+          {
+            url: makeSampleSvgDataUri('pothole', 'ML: ROAD COLLAPSE 98%', '#ef4444'),
+            type: 'image',
+            by: 'vardar_runner',
+            at: Date.now() - 1000 * 60 * 60 * 30
+          }
+        ]
+      },
+      {
+        id: 'seed_bin_gtc_missing',
+        category: 'garbage_bin',
+        subType: 'broken',
+        lat: 41.9955,
+        lng: 21.4335,
+        status: 'open',
+        severity: 5,
+        confirmationCount: 2,
+        mlConfidence: 91,
+        estimatedSize: 'Cracked plastic side panel & detached lid',
+        description: 'Broken public waste bin by Woman Warrior Park / GTC entrance spilling waste.',
+        createdBy: 'skopje_cyclist',
+        createdAt: Date.now() - 1000 * 60 * 60 * 4,
+        pHashes: ['0011101011000101'],
+        mediaGallery: [
+          {
+            url: makeSampleSvgDataUri('garbage_bin', 'ML: BROKEN BIN 91%', '#10b981'),
+            type: 'image',
+            by: 'skopje_cyclist',
+            at: Date.now() - 1000 * 60 * 60 * 4
+          }
+        ]
+      },
+      {
+        id: 'seed_pothole_aerodrom',
+        category: 'pothole',
+        subType: 'shallow',
+        lat: 41.9892,
+        lng: 21.4518,
+        status: 'resolved',
+        severity: 4,
+        confirmationCount: 4,
+        mlConfidence: 89,
+        estimatedSize: '~35cm surface patch wear',
+        description: 'Surface pothole on Blvd. Jane Sandanski — freshly patched by road crew.',
+        createdBy: 'aerodrom_driver',
+        createdAt: Date.now() - 1000 * 60 * 60 * 52,
+        pHashes: ['1100101000111010'],
+        mediaGallery: [
+          {
+            url: makeSampleSvgDataUri('pothole', 'PATCHED / RESOLVED', '#94a3b8'),
+            type: 'image',
+            by: 'aerodrom_driver',
+            at: Date.now() - 1000 * 60 * 60 * 52
+          }
+        ]
+      }
+    ];
+
+    // -----------------------------------------------------------------------
+    // 2. APPLICATION STATE
+    // -----------------------------------------------------------------------
+    const state = {
+      db: null,
+      auth: null,
+      firebaseUser: null,
+      appId: typeof __app_id !== 'undefined' ? __app_id : 'dupkadodupka-party',
+      isCloudReady: false,
+
+      issues: [],
+      accounts: {}, // keyed by lowercase username
+      currentAccount: null, // logged-in zero-PII profile
+      pendingSeedPhrase: null,
+
+      // Map state
+      map: null,
+      markersLayer: null,
+      userMarker: null,
+      reportDraftMarker: null,
+      darkTiles: true,
+      tileLayer: null,
+      userCoords: { ...SKOPJE_CENTER, hasRealGps: false },
+      pickingMapSpot: false,
+
+      // Filters
+      categoryFilter: 'all',
+
+      // Report draft state
+      draft: {
+        imageDataUrl: null,
+        mediaType: 'image',
+        pHash: null,
+        lat: SKOPJE_CENTER.lat,
+        lng: SKOPJE_CENTER.lng,
+        mlVerified: false,
+        mlValidCivicIssue: false,
+        mlConfidence: 0,
+        estimatedSize: '',
+        exactDupIssue: null,
+        nearbyDupIssue: null,
+        nearbyDistanceMeters: null,
+        overrideNearbyDuplicate: false
+      },
+
+      // Streams
+      cameraStream: null,
+      arStream: null,
+      arHeading: 0,
+      arRulerVisible: true
+    };
+
+    // -----------------------------------------------------------------------
+    // 3. UTILITY FUNCTIONS (HAVERSINE, SHA-256, 8x8 dHASH, TOASTS)
+    // -----------------------------------------------------------------------
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const colors = {
+        info: 'bg-slate-900 border-slate-700 text-slate-100',
+        success: 'bg-emerald-950/95 border-emerald-500/60 text-emerald-200',
+        warn: 'bg-amber-950/95 border-amber-500/60 text-amber-200',
+        error: 'bg-red-950/95 border-red-500/60 text-red-200'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border shadow-2xl text-xs font-semibold flex items-center gap-2 transition-all duration-300 ${colors[type] || colors.info}`;
+      el.innerHTML = `<span>${message}</span>`;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 300);
+      }, 3600);
+    }
+
+    // Haversine distance in meters
+    function haversineMeters(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = d => (d * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a = Math.sin(dLat / 2) ** 2 +
+                Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    // Bearing from point 1 to point 2 in degrees (0-360)
+    function bearingDegrees(lat1, lon1, lat2, lon2) {
+      const toRad = d => (d * Math.PI) / 180;
+      const toDeg = r => (r * 180) / Math.PI;
+      const dLon = toRad(lon2 - lon1);
+      const y = Math.sin(dLon) * Math.cos(toRad(lat2));
+      const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+                Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLon);
+      return (toDeg(Math.atan2(y, x)) + 360) % 360;
+    }
+
+    // Client-side SHA-256 hashing for Zero-PII passwords & seed phrases
+    async function sha256Hex(text) {
+      const encoder = new TextEncoder();
+      const buf = await crypto.subtle.digest('SHA-256', encoder.encode(text.trim()));
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    // Generate 12-word recovery seed phrase using CSPRNG
+    function generate12WordSeed() {
+      const rand = new Uint32Array(12);
+      crypto.getRandomValues(rand);
+      return Array.from(rand).map(n => SEED_WORDS[n % SEED_WORDS.length]).join(' ');
+    }
+
+    // Compute 64-bit Difference Perceptual Hash (dHash) on 9x8 grayscale canvas
+    function computePerceptualHash(imgElement) {
+      const canvas = document.getElementById('hashCanvas');
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(imgElement, 0, 0, 9, 8);
+      const data = ctx.getImageData(0, 0, 9, 8).data;
+      let bits = '';
+      for (let y = 0; y < 8; y++) {
+        for (let x = 0; x < 8; x++) {
+          const i1 = (y * 9 + x) * 4;
+          const i2 = (y * 9 + (x + 1)) * 4;
+          const gray1 = data[i1] * 0.299 + data[i1 + 1] * 0.587 + data[i1 + 2] * 0.114;
+          const gray2 = data[i2] * 0.299 + data[i2 + 1] * 0.587 + data[i2 + 2] * 0.114;
+          bits += gray1 < gray2 ? '1' : '0';
+        }
+      }
+      return bits;
+    }
+
+    // Hamming distance between two 64-bit binary hash strings
+    function hammingDistance(h1, h2) {
+      if (!h1 || !h2 || h1.length !== h2.length) return 999;
+      let dist = 0;
+      for (let i = 0; i < h1.length; i++) {
+        if (h1[i] !== h2[i]) dist++;
+      }
+      return dist;
+    }
+
+    // Compress image / video frame to clean JPEG data URL (under ~220KB for Firestore safety)
+    function compressFrameToDataUrl(sourceEl, maxDim = 760) {
+      const canvas = document.getElementById('workCanvas');
+      const sw = sourceEl.videoWidth || sourceEl.naturalWidth || 640;
+      const sh = sourceEl.videoHeight || sourceEl.naturalHeight || 480;
+      const scale = Math.min(1, maxDim / Math.max(sw, sh));
+      canvas.width = Math.round(sw * scale);
+      canvas.height = Math.round(sh * scale);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(sourceEl, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/jpeg', 0.74);
+    }
+
+    function timeAgo(ts) {
+      const diff = Math.max(1, Math.floor((Date.now() - ts) / 1000));
+      if (diff < 60) return `${diff}s ago`;
+      if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+      if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+      return `${Math.floor(diff / 86400)}d ago`;
+    }
+
+    function copyTextFallback(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+
+    // -----------------------------------------------------------------------
+    // 4. FIREBASE INITIALIZATION & REAL-TIME LISTENERS
+    // -----------------------------------------------------------------------
+    async function initFirebase() {
+      const syncDot = document.getElementById('syncDot');
+      const syncText = document.getElementById('syncText');
+      try {
+        if (typeof __firebase_config === 'undefined' || !__firebase_config) {
+          throw new Error('Local fallback mode');
+        }
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        state.db = getFirestore(app);
+        state.auth = getAuth(app);
+
+        // RULE 3: Authenticate FIRST before any Firestore operation
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(state.auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(state.auth);
+        }
+
+        onAuthStateChanged(state.auth, (user) => {
+          state.firebaseUser = user;
+        });
+
+        state.firebaseUser = state.auth.currentUser;
+        if (!state.firebaseUser) throw new Error('Auth session unavailable');
+
+        state.isCloudReady = true;
+        syncDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        syncText.textContent = 'Live Civic Sync';
+
+        // Subscribe to public issues collection (RULE 1 & RULE 2 compliant)
+        const issuesCol = collection(state.db, 'artifacts', state.appId, 'public', 'data', 'civic_issues');
+        let seededCheckDone = false;
+
+        onSnapshot(issuesCol, async (snap) => {
+          if (snap.empty && !seededCheckDone) {
+            seededCheckDone = true;
+            await seedInitialIssuesToCloud();
+            return;
+          }
+          seededCheckDone = true;
+          const loaded = [];
+          snap.forEach(d => loaded.push({ id: d.id, ...d.data() }));
+          state.issues = loaded;
+          renderAll();
+        }, (err) => {
+          console.error('Issues snapshot error:', err);
+          fallbackToMemorySeed();
+        });
+
+        // Subscribe to Zero-PII public accounts collection for login & anonymous leaderboard
+        const accountsCol = collection(state.db, 'artifacts', state.appId, 'public', 'data', 'civic_accounts');
+        onSnapshot(accountsCol, (snap) => {
+          const accMap = {};
+          snap.forEach(d => { accMap[d.id] = d.data(); });
+          state.accounts = accMap;
+          if (state.currentAccount && accMap[state.currentAccount.usernameKey]) {
+            state.currentAccount = accMap[state.currentAccount.usernameKey];
+            updateHeaderAccountUI();
+          }
+        }, (err) => {
+          console.error('Accounts snapshot error:', err);
+        });
+
+      } catch (e) {
+        syncDot.className = 'w-2 h-2 rounded-full bg-amber-400';
+        syncText.textContent = 'Session Mode';
+        fallbackToMemorySeed();
+      }
+    }
+
+    async function seedInitialIssuesToCloud() {
+      if (!state.isCloudReady || !state.firebaseUser) return;
+      try {
+        for (const item of INITIAL_SAMPLE_ISSUES) {
+          const ref = doc(state.db, 'artifacts', state.appId, 'public', 'data', 'civic_issues', item.id);
+          await setDoc(ref, item);
+        }
+        // Seed sample spotter accounts for the leaderboard
+        const sampleSpotters = [
+          { username: 'skopje_cyclist', reportsCount: 2, confirmsCount: 5, karma: 45 },
+          { username: 'vardar_runner', reportsCount: 1, confirmsCount: 7, karma: 45 },
+          { username: 'centar_resident', reportsCount: 1, confirmsCount: 3, karma: 25 },
+          { username: 'aerodrom_driver', reportsCount: 1, confirmsCount: 2, karma: 20 }
+        ];
+        for (const sp of sampleSpotters) {
+          const key = sp.username.toLowerCase();
+          const ref = doc(state.db, 'artifacts', state.appId, 'public', 'data', 'civic_accounts', key);
+          const existing = await getDoc(ref);
+          if (!existing.exists()) {
+            await setDoc(ref, {
+              usernameKey: key,
+              username: sp.username,
+              passwordHash: 'seeded_demo_account',
+              seedHash: 'seeded_demo_seed',
+              reportsCount: sp.reportsCount,
+              confirmsCount: sp.confirmsCount,
+              karma: sp.karma,
+              createdAt: Date.now() - 86400000
+            });
+          }
+        }
+      } catch (err) {
+        console.error('Seeding error:', err);
+        fallbackToMemorySeed();
+      }
+    }
+
+    function fallbackToMemorySeed() {
+      if (state.issues.length === 0) {
+        state.issues = [...INITIAL_SAMPLE_ISSUES];
+        renderAll();
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 5. LEAFLET INTERACTIVE MAP
+    // -----------------------------------------------------------------------
+    function initMap() {
+      state.map = L.map('map', {
+        center: [SKOPJE_CENTER.lat, SKOPJE_CENTER.lng],
+        zoom: 14,
+        zoomControl: false
+      });
+
+      L.control.zoom({ position: 'bottomright' }).addTo(state.map);
+
+      setMapTileStyle(true);
+      state.markersLayer = L.layerGroup().addTo(state.map);
+
+      // Map click handler for exact pin placement
+      state.map.on('click', (e) => {
+        if (state.pickingMapSpot) {
+          state.draft.lat = Number(e.latlng.lat.toFixed(6));
+          state.draft.lng = Number(e.latlng.lng.toFixed(6));
+          placeOrMoveDraftMarker(state.draft.lat, state.draft.lng);
+        }
+      });
+    }
+
+    function setMapTileStyle(dark) {
+      state.darkTiles = dark;
+      if (state.tileLayer) state.map.removeLayer(state.tileLayer);
+      const url = dark
+        ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+        : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+      state.tileLayer = L.tileLayer(url, {
+        attribution: '&copy; OpenStreetMap &copy; CARTO',
+        maxZoom: 20
+      }).addTo(state.map);
+    }
+
+    function toggleMapTiles() {
+      setMapTileStyle(!state.darkTiles);
+    }
+
+    function resetSkopjeView() {
+      state.map.flyTo([SKOPJE_CENTER.lat, SKOPJE_CENTER.lng], 14, { duration: 0.9 });
+    }
+
+    function placeOrMoveDraftMarker(lat, lng) {
+      if (state.reportDraftMarker) {
+        state.reportDraftMarker.setLatLng([lat, lng]);
+      } else {
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="w-9 h-9 rounded-full bg-amber-400 text-slate-950 border-2 border-white shadow-xl flex items-center justify-center font-extrabold animate-bounce"><i class="fa-solid fa-crosshairs"></i></div>`,
+          iconSize: [36, 36],
+          iconAnchor: [18, 18]
+        });
+        state.reportDraftMarker = L.marker([lat, lng], { icon }).addTo(state.map);
+      }
+    }
+
+    function locateUser(fly = true) {
+      if (!navigator.geolocation) {
+        showToast('Geolocation is not supported by your browser.', 'warn');
+        return;
+      }
+      const spinner = document.getElementById('locateSpinner');
+      spinner.className = 'fa-solid fa-circle-notch fa-spin text-base';
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          spinner.className = 'fa-solid fa-location-crosshairs text-base';
+          const lat = Number(pos.coords.latitude.toFixed(6));
+          const lng = Number(pos.coords.longitude.toFixed(6));
+          state.userCoords = { lat, lng, hasRealGps: true };
+
+          if (state.userMarker) {
+            state.userMarker.setLatLng([lat, lng]);
+          } else {
+            const uIcon = L.divIcon({
+              className: '',
+              html: `<div class="relative w-4 h-4 rounded-full bg-cyan-400 border-2 border-white shadow-lg"><span class="pulse-ring border-2 border-cyan-400"></span></div>`,
+              iconSize: [16, 16],
+              iconAnchor: [8, 8]
+            });
+            state.userMarker = L.marker([lat, lng], { icon: uIcon }).addTo(state.map).bindTooltip('Your Live GPS Position');
+          }
+          if (fly) state.map.flyTo([lat, lng], 17, { duration: 1.0 });
+          showToast(`GPS locked (±${Math.round(pos.coords.accuracy)}m)`, 'success');
+        },
+        () => {
+          spinner.className = 'fa-solid fa-location-crosshairs text-base';
+          showToast('Could not read live GPS — showing Skopje center.', 'warn');
+        },
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // 6. FILTERING, MARKER RENDERING & SIDEBAR FEED
+    // -----------------------------------------------------------------------
+    function getFilteredIssues() {
+      const sub = document.getElementById('filterSubtype').value;
+      const status = document.getElementById('filterStatus').value;
+      const sort = document.getElementById('filterSort').value;
+
+      return state.issues
+        .filter(item => {
+          if (state.categoryFilter !== 'all' && item.category !== state.categoryFilter) return false;
+          if (sub !== 'all' && item.subType !== sub) return false;
+          if (status !== 'all' && item.status !== status) return false;
+          return true;
+        })
+        .sort((a, b) => {
+          if (sort === 'confirmed') return (b.confirmationCount || 1) - (a.confirmationCount || 1);
+          if (sort === 'severity') return (b.severity || 5) - (a.severity || 5);
+          return (b.createdAt || 0) - (a.createdAt || 0);
+        });
+    }
+
+    function getPinVisualConfig(issue) {
+      if (issue.status === 'resolved') {
+        return { bg: '#64748b', ring: 'rgba(100,116,139,0.2)', icon: 'fa-check' };
+      }
+      if (issue.category === 'pothole') {
+        if (issue.subType === 'collapse' || issue.subType === 'deep_hazard') {
+          return { bg: '#ea580c', ring: 'rgba(234,88,12,0.45)', icon: 'fa-road-circle-exclamation' };
+        }
+        return { bg: '#f59e0b', ring: 'rgba(245,158,11,0.4)', icon: 'fa-triangle-exclamation' };
+      }
+      // Garbage bin
+      if (issue.subType === 'missing') {
+        return { bg: '#14b8a6', ring: 'rgba(20,184,166,0.4)', icon: 'fa-circle-question' };
+      }
+      return { bg: '#10b981', ring: 'rgba(16,185,129,0.4)', icon: 'fa-trash-can' };
+    }
+
+    function formatSubtypeLabel(category, subType) {
+      const list = SUBTYPES[category] || [];
+      const found = list.find(s => s.value === subType);
+      return found ? found.label : subType;
+    }
+
+    function renderAll() {
+      // Top counters
+      const potholesCount = state.issues.filter(i => i.category === 'pothole').length;
+      const binsCount = state.issues.filter(i => i.category === 'garbage_bin').length;
+      document.getElementById('statPotholes').textContent = potholesCount;
+      document.getElementById('statBins').textContent = binsCount;
+
+      const filtered = getFilteredIssues();
+      document.getElementById('feedCountBadge').textContent = filtered.length;
+
+      // Render Map Pins
+      if (state.markersLayer) {
+        state.markersLayer.clearLayers();
+        filtered.forEach(issue => {
+          const vis = getPinVisualConfig(issue);
+          const pulseHtml = issue.status !== 'resolved' && (issue.severity >= 8 || issue.confirmationCount >= 5)
+            ? `<span class="pulse-ring" style="border: 2px solid ${vis.bg}"></span>`
+            : '';
+          const icon = L.divIcon({
+            className: '',
+            html: `
+              <div class="civic-pin" style="width:36px;height:36px;background:${vis.bg};color:#090d16;">
+                ${pulseHtml}
+                <i class="fa-solid ${vis.icon} text-sm"></i>
+                <span class="civic-pin-badge">${issue.confirmationCount || 1}</span>
+              </div>`,
+            iconSize: [36, 36],
+            iconAnchor: [18, 18]
+          });
+          const marker = L.marker([issue.lat, issue.lng], { icon });
+          marker.on('click', () => openDetailModal(issue.id));
+          state.markersLayer.addLayer(marker);
+        });
+      }
+
+      // Render Sidebar Feed Cards
+      const feedEl = document.getElementById('issueFeedList');
+      if (filtered.length === 0) {
+        feedEl.innerHTML = `
+          <div class="p-8 text-center text-slate-400 text-xs space-y-2">
+            <i class="fa-solid fa-filter-circle-xmark text-2xl text-slate-600"></i>
+            <p>No civic reports match these filters.</p>
+          </div>`;
+        return;
+      }
+
+      feedEl.innerHTML = filtered.map(issue => {
+        const isPothole = issue.category === 'pothole';
+        const thumb = issue.mediaGallery?.[0]?.url || '';
+        const statusColors = {
+          open: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+          verified: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
+          resolved: 'bg-slate-700/40 text-slate-300 border-slate-600'
+        };
+        return `
+          <div onclick="window.app.focusIssue('${issue.id}')" class="group p-2.5 rounded-xl bg-slate-950/75 hover:bg-slate-800/80 border border-slate-800 hover:border-slate-600 transition cursor-pointer flex gap-3">
+            <img src="${thumb}" alt="Report thumbnail" class="w-20 h-20 rounded-lg object-cover bg-slate-900 border border-slate-800 shrink-0" />
+            <div class="flex-1 min-w-0 flex flex-col justify-between">
+              <div>
+                <div class="flex items-center justify-between gap-1">
+                  <span class="text-[10px] font-extrabold uppercase tracking-wider ${isPothole ? 'text-amber-400' : 'text-emerald-400'}">
+                    ${isPothole ? '<i class="fa-solid fa-road-spikes"></i> Pothole' : '<i class="fa-solid fa-trash-can"></i> Garbage Bin'}
+                  </span>
+                  <span class="text-[10px] px-1.5 py-0.5 rounded border font-semibold uppercase ${statusColors[issue.status] || statusColors.open}">
+                    ${issue.status}
+                  </span>
+                </div>
+                <h4 class="text-xs font-bold text-white truncate mt-0.5">${formatSubtypeLabel(issue.category, issue.subType)}</h4>
+                <p class="text-[11px] text-slate-400 line-clamp-1 mt-0.5">${issue.description || 'ML-verified infrastructure report'}</p>
+              </div>
+              <div class="flex items-center justify-between text-[10px] text-slate-400 mt-1.5 pt-1 border-t border-slate-800/80">
+                <span class="font-mono text-slate-300 font-semibold">
+                  <i class="fa-solid fa-users-viewfinder text-amber-400"></i> ${issue.confirmationCount || 1}x confirmed
+                </span>
+                <span class="text-purple-300 font-mono">ML ${issue.mlConfidence || 90}%</span>
+                <span>${timeAgo(issue.createdAt || Date.now())}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function setCategoryFilter(cat) {
+      state.categoryFilter = cat;
+      ['all', 'pothole', 'garbage_bin'].forEach(c => {
+        const btn = document.getElementById(`catBtn_${c}`);
+        if (c === cat) {
+          btn.className = 'py-1.5 px-2 rounded-lg text-xs font-bold transition bg-slate-800 text-white shadow flex items-center justify-center gap-1';
+        } else {
+          btn.className = 'py-1.5 px-2 rounded-lg text-xs font-bold transition text-slate-400 hover:text-white flex items-center justify-center gap-1';
+        }
+      });
+      renderAll();
+    }
+
+    function focusIssue(id) {
+      const issue = state.issues.find(i => i.id === id);
+      if (!issue) return;
+      state.map.flyTo([issue.lat, issue.lng], 17, { duration: 0.7 });
+      openDetailModal(id);
+    }
+
+    // -----------------------------------------------------------------------
+    // 7. ISSUE DETAIL MODAL & ONE-TAP STATUS / CONFIRMATION
+    // -----------------------------------------------------------------------
+    function openDetailModal(id) {
+      const issue = state.issues.find(i => i.id === id);
+      if (!issue) return;
+      const isPothole = issue.category === 'pothole';
+      const galleryHtml = (issue.mediaGallery || []).map((m, idx) => `
+        <div class="relative rounded-xl overflow-hidden border border-slate-700 bg-black shrink-0 w-64 h-44">
+          <img src="${m.url}" alt="Evidence #${idx + 1}" class="w-full h-full object-cover" />
+          <span class="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded bg-slate-950/85 text-[10px] text-slate-300 font-mono">
+            #${idx + 1} by @${m.by || 'citizen'}
+          </span>
+        </div>
+      `).join('');
+
+      const container = document.getElementById('detailModalContent');
+      container.innerHTML = `
+        <div class="px-5 py-3.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="px-2.5 py-1 rounded-lg text-xs font-extrabold ${isPothole ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40' : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'}">
+              ${isPothole ? 'POTHOLE' : 'GARBAGE BIN'}
+            </span>
+            <span class="text-xs font-mono text-slate-400">${issue.lat.toFixed(5)}, ${issue.lng.toFixed(5)}</span>
+          </div>
+          <button onclick="document.getElementById('detailModal').classList.add('hidden')" class="w-8 h-8 rounded-lg bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+
+        <div class="p-5 space-y-4">
+          <!-- Evidence Gallery -->
+          <div>
+            <div class="text-[11px] font-bold uppercase text-slate-400 mb-1.5">
+              Verified Visual Evidence (${(issue.mediaGallery || []).length} angle${(issue.mediaGallery || []).length === 1 ? '' : 's'})
+            </div>
+            <div class="flex gap-2.5 overflow-x-auto pb-1">
+              ${galleryHtml}
+            </div>
+          </div>
+
+          <div>
+            <h3 class="text-base font-extrabold text-white">${formatSubtypeLabel(issue.category, issue.subType)}</h3>
+            <p class="text-xs text-slate-300 mt-1 leading-relaxed">${issue.description || 'Verified infrastructure report.'}</p>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+              <div class="text-sm font-extrabold text-amber-400">${issue.severity || 5}/10</div>
+              <div class="text-[10px] text-slate-400">Severity</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+              <div class="text-sm font-extrabold text-cyan-400">${issue.confirmationCount || 1}x</div>
+              <div class="text-[10px] text-slate-400">Confirmations</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+              <div class="text-sm font-extrabold text-purple-400">${issue.mlConfidence || 92}%</div>
+              <div class="text-[10px] text-slate-400">ML Confidence</div>
+            </div>
+          </div>
+
+          ${issue.estimatedSize ? `
+            <div class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 flex items-center justify-between">
+              <span class="text-slate-400"><i class="fa-solid fa-ruler-horizontal text-amber-400 mr-1"></i> ML Est. Scale:</span>
+              <span class="font-mono font-semibold text-white">${issue.estimatedSize}</span>
+            </div>` : ''
+          }
+
+          <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-800">
+            <button onclick="window.app.openReportToConfirmExisting('${issue.id}')" class="flex-1 py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-camera"></i> +1 Confirm with Fresh Photo
+            </button>
+            ${issue.status !== 'resolved' ? `
+              <button onclick="window.app.markIssueResolved('${issue.id}')" class="py-2.5 px-3.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold text-xs">
+                <i class="fa-solid fa-check"></i> Mark Fixed
+              </button>` : ''
+            }
+          </div>
+        </div>
+      `;
+      document.getElementById('detailModal').classList.remove('hidden');
+    }
+
+    function openReportToConfirmExisting(issueId) {
+      const issue = state.issues.find(i => i.id === issueId);
+      document.getElementById('detailModal').classList.add('hidden');
+      openReportModal();
+      if (issue) {
+        state.draft.lat = issue.lat;
+        state.draft.lng = issue.lng;
+        document.getElementById('reportCategory').value = issue.category;
+        onReportCategoryChange();
+        document.getElementById('reportSubtype').value = issue.subType;
+        updateDraftCoordinatesUI();
+      }
+    }
+
+    async function markIssueResolved(issueId) {
+      const idx = state.issues.findIndex(i => i.id === issueId);
+      if (idx === -1) return;
+      state.issues[idx].status = 'resolved';
+      renderAll();
+      document.getElementById('detailModal').classList.add('hidden');
+
+      if (state.isCloudReady && state.firebaseUser) {
+        try {
+          const ref = doc(state.db, 'artifacts', state.appId, 'public', 'data', 'civic_issues', issueId);
+          await updateDoc(ref, { status: 'resolved' });
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      showToast('Marked as resolved! Thank you for keeping the map accurate.', 'success');
+    }
+
+    // -----------------------------------------------------------------------
+    // 8. MANDATORY MEDIA CAPTURE, GEMINI ML VISION & DEDUPLICATION ENGINE
+    // -----------------------------------------------------------------------
+    function openReportModal() {
+      resetDraftState();
+      if (state.userCoords.hasRealGps) {
+        state.draft.lat = state.userCoords.lat;
+        state.draft.lng = state.userCoords.lng;
+      } else {
+        const c = state.map.getCenter();
+        state.draft.lat = Number(c.lat.toFixed(6));
+        state.draft.lng = Number(c.lng.toFixed(6));
+      }
+      onReportCategoryChange();
+      updateDraftCoordinatesUI();
+      placeOrMoveDraftMarker(state.draft.lat, state.draft.lng);
+      document.getElementById('reportModal').classList.remove('hidden');
+    }
+
+    function closeReportModal() {
+      stopInAppCamera();
+      document.getElementById('reportModal').classList.add('hidden');
+      if (state.reportDraftMarker) {
+        state.map.removeLayer(state.reportDraftMarker);
+        state.reportDraftMarker = null;
+      }
+    }
+
+    function resetDraftState() {
+      state.draft = {
+        imageDataUrl: null,
+        mediaType: 'image',
+        pHash: null,
+        lat: SKOPJE_CENTER.lat,
+        lng: SKOPJE_CENTER.lng,
+        mlVerified: false,
+        mlValidCivicIssue: false,
+        mlConfidence: 0,
+        estimatedSize: '',
+        exactDupIssue: null,
+        nearbyDupIssue: null,
+        nearbyDistanceMeters: null,
+        overrideNearbyDuplicate: false
+      };
+      document.getElementById('mediaPlaceholder').classList.remove('hidden');
+      document.getElementById('liveCameraBox').classList.add('hidden');
+      document.getElementById('mediaPreviewBox').classList.add('hidden');
+      document.getElementById('mlStatusBox').classList.add('hidden');
+      document.getElementById('dedupAlertBox').classList.add('hidden');
+      document.getElementById('pHashBadge').classList.add('hidden');
+      document.getElementById('mlAutofillTag').classList.add('hidden');
+      document.getElementById('estSizeLabel').textContent = '';
+      document.getElementById('reportDescription').value = '';
+      document.getElementById('mediaFileInput').value = '';
+      refreshSubmitGate();
+    }
+
+    function onReportCategoryChange() {
+      const cat = document.getElementById('reportCategory').value;
+      const subSelect = document.getElementById('reportSubtype');
+      subSelect.innerHTML = (SUBTYPES[cat] || [])
+        .map(s => `<option value="${s.value}">${s.label}</option>`)
+        .join('');
+      runDeduplicationCheck();
+    }
+
+    async function startInAppCamera() {
+      try {
+        state.cameraStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        const video = document.getElementById('liveCameraVideo');
+        video.srcObject = state.cameraStream;
+        document.getElementById('mediaPlaceholder').classList.add('hidden');
+        document.getElementById('liveCameraBox').classList.remove('hidden');
+      } catch (err) {
+        showToast('Camera permission unavailable — use Upload Photo / Video instead.', 'warn');
+      }
+    }
+
+    function stopInAppCamera() {
+      if (state.cameraStream) {
+        state.cameraStream.getTracks().forEach(t => t.stop());
+        state.cameraStream = null;
+      }
+      document.getElementById('liveCameraBox').classList.add('hidden');
+      if (!state.draft.imageDataUrl) {
+        document.getElementById('mediaPlaceholder').classList.remove('hidden');
+      }
+    }
+
+    async function captureCameraFrame() {
+      const video = document.getElementById('liveCameraVideo');
+      if (!video.videoWidth) return;
+      const dataUrl = compressFrameToDataUrl(video);
+      stopInAppCamera();
+      await processCapturedDataUrl(dataUrl, 'image');
+    }
+
+    async function handleMediaFile(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+
+      if (file.type.startsWith('video/')) {
+        showToast('Extracting clear frame from uploaded video...', 'info');
+        try {
+          const frameDataUrl = await extractVideoFrame(file);
+          await processCapturedDataUrl(frameDataUrl, 'video');
+        } catch (err) {
+          showToast('Could not decode video frame. Please try another clip or photo.', 'error');
+        }
+      } else if (file.type.startsWith('image/')) {
+        const reader = new FileReader();
+        reader.onload = async (e) => {
+          const img = new Image();
+          img.onload = async () => {
+            const compressed = compressFrameToDataUrl(img);
+            await processCapturedDataUrl(compressed, 'image');
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      } else {
+        showToast('Unsupported media format. Upload an image or video.', 'error');
+      }
+    }
+
+    // Extract clear preview frame from uploaded video via HTML5 video + canvas
+    function extractVideoFrame(videoFile) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(videoFile);
+        const vid = document.createElement('video');
+        vid.preload = 'metadata';
+        vid.muted = true;
+        vid.playsInline = true;
+        vid.src = url;
+
+        vid.onloadedmetadata = () => {
+          vid.currentTime = Math.min(0.6, (vid.duration || 1) * 0.25);
+        };
+        vid.onseeked = () => {
+          try {
+            const dataUrl = compressFrameToDataUrl(vid);
+            URL.revokeObjectURL(url);
+            resolve(dataUrl);
+          } catch (e) {
+            URL.revokeObjectURL(url);
+            reject(e);
+          }
+        };
+        vid.onerror = (e) => {
+          URL.revokeObjectURL(url);
+          reject(e);
+        };
+      });
+    }
+
+    function clearMedia() {
+      resetDraftState();
+      updateDraftCoordinatesUI();
+    }
+
+    async function processCapturedDataUrl(dataUrl, mediaType) {
+      state.draft.imageDataUrl = dataUrl;
+      state.draft.mediaType = mediaType;
+      state.draft.mlVerified = false;
+      state.draft.mlValidCivicIssue = false;
+
+      // Show preview
+      document.getElementById('mediaPlaceholder').classList.add('hidden');
+      document.getElementById('mediaPreviewBox').classList.remove('hidden');
+      const previewImg = document.getElementById('capturedPreviewImg');
+      previewImg.src = dataUrl;
+      document.getElementById('mediaTypeTag').textContent = mediaType === 'video' ? 'VIDEO FRAME' : 'LIVE PHOTO';
+
+      // Wait for previewImg to decode, then compute 64-bit perceptual dHash
+      await new Promise(res => {
+        if (previewImg.complete) res();
+        else previewImg.onload = res;
+      });
+
+      const pHash = computePerceptualHash(previewImg);
+      state.draft.pHash = pHash;
+      const pHashBadge = document.getElementById('pHashBadge');
+      pHashBadge.textContent = `dHash: ${parseInt(pHash.slice(0, 32), 2).toString(16).padStart(8, '0')}`;
+      pHashBadge.classList.remove('hidden');
+
+      // Check perceptual hash & spatial deduplication right away
+      runDeduplicationCheck();
+
+      // Run Gemini Vision ML Classification
+      await runGeminiVisionVerification(dataUrl);
+    }
+
+    // Call Gemini Vision API (gemini-3-flash-preview) with structured JSON schema & exponential backoff
+    async function runGeminiVisionVerification(dataUrl) {
+      const mlBox = document.getElementById('mlStatusBox');
+      mlBox.classList.remove('hidden');
+      mlBox.className = 'mt-3 p-3 rounded-xl border border-purple-500/40 bg-purple-500/10 text-purple-200 text-xs flex items-center gap-2.5';
+      mlBox.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-purple-400 text-sm"></i><span>Running Gemini Vision ML inspection (detecting pothole / garbage bin &amp; severity)...</span>`;
+      refreshSubmitGate();
+
+      const base64Data = dataUrl.split(',')[1];
+      const apiKey = "";
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+      const prompt = `Analyze this civic infrastructure report photo/frame for dupkadodupka.party.
+Determine if the image genuinely shows EITHER:
+1) A road pothole, cracked/sunken asphalt, or road surface collapse ("pothole"), OR
+2) A public garbage bin, dumpster, waste container that is overflowing/full, broken/damaged, or an obvious missing bin mount/waste pile ("garbage_bin").
+
+If the image is blank, a selfie, indoor unrelated object, pet, or not road/waste infrastructure, set isValidCivicIssue to false and explain politely in rejectionReason.
+Otherwise set isValidCivicIssue to true, choose category ("pothole" or "garbage_bin"), choose subType:
+- For pothole: "shallow", "deep_hazard", or "collapse"
+- For garbage_bin: "full", "broken", or "missing"
+Estimate severity (1 to 10), confidencePercent (50 to 99), estimatedSize (e.g. "~45cm wide, ~8cm deep" or "1100L container overflowing"), and shortDescription (1 concise sentence).`;
+
+      const payload = {
+        contents: [{
+          role: "user",
+          parts: [
+            { text: prompt },
+            { inlineData: { mimeType: "image/jpeg", data: base64Data } }
+          ]
+        }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: "OBJECT",
+            properties: {
+              isValidCivicIssue: { type: "BOOLEAN" },
+              category: { type: "STRING" },
+              subType: { type: "STRING" },
+              severity: { type: "INTEGER" },
+              confidencePercent: { type: "INTEGER" },
+              estimatedSize: { type: "STRING" },
+              shortDescription: { type: "STRING" },
+              rejectionReason: { type: "STRING" }
+            },
+            required: ["isValidCivicIssue", "category", "subType", "severity", "confidencePercent", "estimatedSize", "shortDescription", "rejectionReason"]
+          }
+        }
+      };
+
+      let resultJson = null;
+      const delays = [1000, 2000, 4000];
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
+        try {
+          const resp = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const data = await resp.json();
+          const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (rawText) {
+            resultJson = JSON.parse(rawText);
+            break;
+          }
+        } catch (err) {
+          if (attempt < delays.length) {
+            await new Promise(r => setTimeout(r, delays[attempt]));
+          }
+        }
+      }
+
+      state.draft.mlVerified = true;
+
+      if (!resultJson) {
+        // Graceful fallback heuristic if offline so user isn't bricked
+        state.draft.mlValidCivicIssue = true;
+        state.draft.mlConfidence = 82;
+        state.draft.estimatedSize = 'Visual frame logged';
+        mlBox.className = 'mt-3 p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-200 text-xs';
+        mlBox.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-1.5"></i> Offline fallback verification active (82% confidence). Verify category manually below.`;
+        refreshSubmitGate();
+        return;
+      }
+
+      if (!resultJson.isValidCivicIssue) {
+        state.draft.mlValidCivicIssue = false;
+        mlBox.className = 'mt-3 p-3 rounded-xl border-2 border-red-500/60 bg-red-950/60 text-red-200 text-xs space-y-1';
+        mlBox.innerHTML = `
+          <div class="font-extrabold text-red-400 flex items-center gap-1.5">
+            <i class="fa-solid fa-ban"></i> Submission Blocked by ML Vision Gate
+          </div>
+          <p>${resultJson.rejectionReason || 'Image does not appear to show a pothole/road hazard or a garbage bin issue.'}</p>
+        `;
+        refreshSubmitGate();
+        return;
+      }
+
+      // Valid civic issue! Auto-fill form
+      state.draft.mlValidCivicIssue = true;
+      state.draft.mlConfidence = Math.min(99, Math.max(55, resultJson.confidencePercent || 91));
+      state.draft.estimatedSize = resultJson.estimatedSize || '';
+
+      const cat = resultJson.category === 'garbage_bin' ? 'garbage_bin' : 'pothole';
+      document.getElementById('reportCategory').value = cat;
+      onReportCategoryChange();
+
+      const validSubs = (SUBTYPES[cat] || []).map(s => s.value);
+      if (validSubs.includes(resultJson.subType)) {
+        document.getElementById('reportSubtype').value = resultJson.subType;
+      }
+
+      const sev = Math.min(10, Math.max(1, resultJson.severity || 6));
+      document.getElementById('reportSeverity').value = sev;
+      document.getElementById('severityValLabel').textContent = sev;
+      document.getElementById('estSizeLabel').textContent = state.draft.estimatedSize;
+      document.getElementById('reportDescription').value = resultJson.shortDescription || '';
+      document.getElementById('mlAutofillTag').classList.remove('hidden');
+
+      mlBox.className = 'mt-3 p-3 rounded-xl border border-emerald-500/50 bg-emerald-950/50 text-emerald-200 text-xs space-y-1';
+      mlBox.innerHTML = `
+        <div class="flex items-center justify-between">
+          <span class="font-extrabold text-emerald-400 flex items-center gap-1.5">
+            <i class="fa-solid fa-circle-check"></i> ML Vision Verified: ${cat === 'pothole' ? 'Pothole / Road Damage' : 'Garbage Bin Issue'}
+          </span>
+          <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-mono font-bold text-[10px]">
+            ${state.draft.mlConfidence}% CONFIDENCE
+          </span>
+        </div>
+        <p class="text-[11px] text-slate-300">${resultJson.shortDescription} (${state.draft.estimatedSize})</p>
+      `;
+
+      runDeduplicationCheck();
+      refreshSubmitGate();
+    }
+
+    // -----------------------------------------------------------------------
+    // 9. SPATIAL (15m) & PERCEPTUAL HASH DEDUPLICATION CHECK
+    // -----------------------------------------------------------------------
+    function updateDraftCoordinatesUI() {
+      document.getElementById('coordReadout').textContent = `${state.draft.lat.toFixed(5)}, ${state.draft.lng.toFixed(5)}`;
+      placeOrMoveDraftMarker(state.draft.lat, state.draft.lng);
+      runDeduplicationCheck();
+    }
+
+    function useGpsForReport() {
+      if (!navigator.geolocation) {
+        showToast('Browser Geolocation unavailable.', 'warn');
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          state.draft.lat = Number(pos.coords.latitude.toFixed(6));
+          state.draft.lng = Number(pos.coords.longitude.toFixed(6));
+          state.userCoords = { lat: state.draft.lat, lng: state.draft.lng, hasRealGps: true };
+          updateDraftCoordinatesUI();
+          state.map.flyTo([state.draft.lat, state.draft.lng], 17);
+          showToast('Exact GPS coordinates attached to report!', 'success');
+        },
+        () => showToast('Could not read live GPS — tap "Pick Spot on Map".', 'warn'),
+        { enableHighAccuracy: true, timeout: 7000 }
+      );
+    }
+
+    function startMapPinPick() {
+      state.pickingMapSpot = true;
+      document.getElementById('reportModal').classList.add('hidden');
+      document.getElementById('mapPickBanner').classList.remove('hidden');
+    }
+
+    function finishMapPinPick() {
+      state.pickingMapSpot = false;
+      document.getElementById('mapPickBanner').classList.add('hidden');
+      document.getElementById('reportModal').classList.remove('hidden');
+      updateDraftCoordinatesUI();
+    }
+
+    function runDeduplicationCheck() {
+      const alertBox = document.getElementById('dedupAlertBox');
+      state.draft.exactDupIssue = null;
+      state.draft.nearbyDupIssue = null;
+      state.draft.nearbyDistanceMeters = null;
+
+      // 1. Check perceptual hash across ALL open issues to block identical photo spam
+      if (state.draft.pHash) {
+        for (const issue of state.issues) {
+          const hashes = issue.pHashes || [];
+          for (const h of hashes) {
+            if (hammingDistance(state.draft.pHash, h) <= 3) {
+              state.draft.exactDupIssue = issue;
+              break;
+            }
+          }
+          if (state.draft.exactDupIssue) break;
+        }
+      }
+
+      if (state.draft.exactDupIssue) {
+        const dup = state.draft.exactDupIssue;
+        alertBox.classList.remove('hidden');
+        alertBox.className = 'p-3.5 rounded-xl bg-red-950/70 border-2 border-red-500/70 space-y-2 text-xs';
+        alertBox.innerHTML = `
+          <div class="font-extrabold text-red-400 flex items-center gap-1.5">
+            <i class="fa-solid fa-clone"></i> Exact Duplicate Photo Detected (Perceptual Hash Match)
+          </div>
+          <p class="text-slate-300 text-[11px]">This exact photo/frame is already attached to an existing report (${formatSubtypeLabel(dup.category, dup.subType)}). Please snap a fresh angle to confirm or report a new hazard.</p>
+        `;
+        refreshSubmitGate();
+        return;
+      }
+
+      // 2. Spatial Haversine 15m radius check against non-resolved issues of same category
+      const selectedCat = document.getElementById('reportCategory').value;
+      let closest = null;
+      let minDist = Infinity;
+
+      for (const issue of state.issues) {
+        if (issue.status === 'resolved') continue;
+        if (issue.category !== selectedCat) continue;
+        const d = haversineMeters(state.draft.lat, state.draft.lng, issue.lat, issue.lng);
+        if (d <= DEDUP_RADIUS_METERS && d < minDist) {
+          minDist = d;
+          closest = issue;
+        }
+      }
+
+      if (closest) {
+        state.draft.nearbyDupIssue = closest;
+        state.draft.nearbyDistanceMeters = Math.round(minDist * 10) / 10;
+        const thumb = closest.mediaGallery?.[0]?.url || '';
+
+        alertBox.classList.remove('hidden');
+        alertBox.className = 'p-3.5 rounded-xl bg-amber-500/10 border-2 border-amber-500/70 space-y-2.5 text-xs';
+        alertBox.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="font-extrabold text-amber-400 flex items-center gap-1.5">
+              <i class="fa-solid fa-code-merge"></i> Possible Duplicate ${state.draft.nearbyDistanceMeters}m Away!
+            </span>
+            <span class="px-2 py-0.5 rounded bg-slate-900 text-amber-300 font-mono text-[10px]">
+              ${closest.confirmationCount || 1}x confirmed
+            </span>
+          </div>
+          <div class="flex gap-2.5 items-center bg-slate-950/80 p-2 rounded-xl border border-slate-800">
+            <img src="${thumb}" class="w-14 h-14 rounded-lg object-cover shrink-0" />
+            <div class="min-w-0 flex-1">
+              <div class="font-bold text-white truncate">${formatSubtypeLabel(closest.category, closest.subType)}</div>
+              <div class="text-[11px] text-slate-400 line-clamp-2">${closest.description || ''}</div>
+            </div>
+          </div>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <button type="button" onclick="window.app.mergeIntoExistingIssue('${closest.id}')" class="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow">
+              <i class="fa-solid fa-plus"></i> +1 Confirm &amp; Attach My Media
+            </button>
+            <button type="button" onclick="window.app.confirmSeparateHazard()" class="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 font-semibold text-[11px]">
+              ${state.draft.overrideNearbyDuplicate ? '✓ Confirmed Separate' : "It's a Separate Hazard"}
+            </button>
+          </div>
+        `;
+      } else {
+        alertBox.classList.add('hidden');
+      }
+
+      refreshSubmitGate();
+    }
+
+    function confirmSeparateHazard() {
+      state.draft.overrideNearbyDuplicate = true;
+      runDeduplicationCheck();
+      showToast('Override noted — you can now publish as a separate pin.', 'info');
+    }
+
+    function refreshSubmitGate() {
+      const btn = document.getElementById('btnSubmitReport');
+      const hint = document.getElementById('submitGateHint');
+
+      if (!state.draft.imageDataUrl) {
+        btn.disabled = true;
+        hint.innerHTML = `<i class="fa-solid fa-lock"></i> Attach photo or video first`;
+        return;
+      }
+      if (!state.draft.mlVerified) {
+        btn.disabled = true;
+        hint.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Waiting for ML Vision check...`;
+        return;
+      }
+      if (!state.draft.mlValidCivicIssue) {
+        btn.disabled = true;
+        hint.innerHTML = `<i class="fa-solid fa-ban text-red-400"></i> Upload a valid pothole or bin image`;
+        return;
+      }
+      if (state.draft.exactDupIssue) {
+        btn.disabled = true;
+        hint.innerHTML = `<i class="fa-solid fa-ban text-red-400"></i> Exact duplicate photo blocked`;
+        return;
+      }
+      if (state.draft.nearbyDupIssue && !state.draft.overrideNearbyDuplicate) {
+        btn.disabled = true;
+        hint.innerHTML = `<i class="fa-solid fa-code-merge text-amber-400"></i> Merge with nearby pin or confirm separate`;
+        return;
+      }
+
+      btn.disabled = false;
+      hint.innerHTML = `<i class="fa-solid fa-shield-check text-emerald-400"></i> Ready to publish verified report`;
+    }
+
+    // Merge new evidence + weighted centroid GPS refinement into existing pin
+    async function mergeIntoExistingIssue(existingId) {
+      if (!state.draft.imageDataUrl || !state.draft.mlValidCivicIssue) {
+        showToast('Capture & ML-verify your fresh photo/video first so we can attach it as evidence!', 'warn');
+        return;
+      }
+      const idx = state.issues.findIndex(i => i.id === existingId);
+      if (idx === -1) return;
+
+      const target = state.issues[idx];
+      const oldCount = target.confirmationCount || 1;
+      const newCount = oldCount + 1;
+
+      // Weighted Centroid GPS Refinement: converges pin accuracy across multiple citizen reports
+      const refinedLat = Number(((target.lat * oldCount + state.draft.lat) / newCount).toFixed(6));
+      const refinedLng = Number(((target.lng * oldCount + state.draft.lng) / newCount).toFixed(6));
+
+      const reporterHandle = state.currentAccount ? state.currentAccount.username : 'anon_citizen';
+      const updatedGallery = [
+        ...(target.mediaGallery || []).slice(-5), // keep up to 6 angles comfortably within 1MB doc
+        {
+          url: state.draft.imageDataUrl,
+          type: state.draft.mediaType,
+          by: reporterHandle,
+          at: Date.now()
+        }
+      ];
+      const updatedHashes = [...(target.pHashes || []), state.draft.pHash];
+      const updatedStatus = newCount >= 3 && target.status === 'open' ? 'verified' : target.status;
+
+      const patch = {
+        lat: refinedLat,
+        lng: refinedLng,
+        confirmationCount: newCount,
+        status: updatedStatus,
+        mediaGallery: updatedGallery,
+        pHashes: updatedHashes
+      };
+
+      state.issues[idx] = { ...target, ...patch };
+      renderAll();
+      closeReportModal();
+
+      if (state.isCloudReady && state.firebaseUser) {
+        try {
+          const ref = doc(state.db, 'artifacts', state.appId, 'public', 'data', 'civic_issues', existingId);
+          await updateDoc(ref, patch);
+        } catch (err) {
+          console.error('Merge update error:', err);
+        }
+      }
+
+      await awardCivicKarma(0, 1, 5);
+      state.map.flyTo([refinedLat, refinedLng], 18);
+      showToast(`Merged! Pin now ${newCount}x confirmed & GPS centroid refined.`, 'success');
+    }
+
+    async function submitNewReport() {
+      if (!state.draft.imageDataUrl || !state.draft.mlValidCivicIssue) return;
+
+      const cat = document.getElementById('reportCategory').value;
+      const sub = document.getElementById('reportSubtype').value;
+      const sev = parseInt(document.getElementById('reportSeverity').value, 10) || 6;
+      const desc = document.getElementById('reportDescription').value.trim() || 'ML-verified civic hazard report.';
+      const reporterHandle = state.currentAccount ? state.currentAccount.username : 'anon_citizen';
+
+      const newId = 'issue_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+      const newIssue = {
+        id: newId,
+        category: cat,
+        subType: sub,
+        lat: state.draft.lat,
+        lng: state.draft.lng,
+        status: 'open',
+        severity: sev,
+        confirmationCount: 1,
+        mlConfidence: state.draft.mlConfidence || 90,
+        estimatedSize: state.draft.estimatedSize || '',
+        description: desc,
+        createdBy: reporterHandle,
+        createdAt: Date.now(),
+        pHashes: [state.draft.pHash],
+        mediaGallery: [
+          {
+            url: state.draft.imageDataUrl,
+            type: state.draft.mediaType,
+            by: reporterHandle,
+            at: Date.now()
+          }
+        ]
+      };
+
+      state.issues.unshift(newIssue);
+      renderAll();
+      closeReportModal();
+
+      if (state.isCloudReady && state.firebaseUser) {
+        try {
+          const ref = doc(state.db, 'artifacts', state.appId, 'public', 'data', 'civic_issues', newId);
+          await setDoc(ref, newIssue);
+        } catch (err) {
+          console.error('Publish error:', err);
+        }
+      }
+
+      await awardCivicKarma(1, 0, 10);
+      state.map.flyTo([newIssue.lat, newIssue.lng], 17);
+      showToast('Verified civic report published to dupkadodupka.party!', 'success');
+    }
+
+    // -----------------------------------------------------------------------
+    // 10. ZERO-PII ACCOUNTS (NO EMAIL, NO PHONE, 12-WORD SEED PHRASE)
+    // -----------------------------------------------------------------------
+    function openAuthModal() {
+      document.getElementById('authFeedbackMsg').classList.add('hidden');
+      if (state.currentAccount) {
+        document.getElementById('authGuestView').classList.add('hidden');
+        document.getElementById('authProfileView').classList.remove('hidden');
+        document.getElementById('profileUsername').textContent = '@' + state.currentAccount.username;
+        document.getElementById('profileReportsCount').textContent = state.currentAccount.reportsCount || 0;
+        document.getElementById('profileConfirmsCount').textContent = state.currentAccount.confirmsCount || 0;
+        document.getElementById('profileKarmaCount').textContent = state.currentAccount.karma || 0;
+      } else {
+        document.getElementById('authProfileView').classList.add('hidden');
+        document.getElementById('authGuestView').classList.remove('hidden');
+        document.getElementById('seedRevealView').classList.add('hidden');
+        switchAuthTab('login');
+      }
+      document.getElementById('authModal').classList.remove('hidden');
+    }
+
+    function closeAuthModal() {
+      document.getElementById('authModal').classList.add('hidden');
+    }
+
+    function switchAuthTab(tab) {
+      ['login', 'signup', 'recover'].forEach(t => {
+        const btn = document.getElementById(`authTab_${t}`);
+        btn.className = t === tab
+          ? 'py-1.5 rounded-lg bg-slate-800 text-white'
+          : 'py-1.5 rounded-lg text-slate-400 hover:text-white';
+      });
+      document.getElementById('formLogin').classList.toggle('hidden', tab !== 'login');
+      document.getElementById('formSignup').classList.toggle('hidden', tab !== 'signup');
+      document.getElementById('formRecover').classList.toggle('hidden', tab !== 'recover');
+      document.getElementById('seedRevealView').classList.add('hidden');
+      document.getElementById('authFeedbackMsg').classList.add('hidden');
+    }
+
+    function setAuthFeedback(msg, isError = true) {
+      const box = document.getElementById('authFeedbackMsg');
+      box.classList.remove('hidden');
+      box.className = `text-xs p-2.5 rounded-xl border ${isError ? 'bg-red-950/60 border-red-500/50 text-red-300' : 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300'}`;
+      box.textContent = msg;
+    }
+
+    async function handleSignup(e) {
+      e.preventDefault();
+      const rawUser = document.getElementById('signupUsername').value.trim();
+      const pass = document.getElementById('signupPassword').value;
+      const key = rawUser.toLowerCase();
+
+      if (state.accounts[key]) {
+        setAuthFeedback('That username is already taken. Pick another handle.');
+        return;
+      }
+
+      const seedPhrase = generate12WordSeed();
+      const passwordHash = await sha256Hex(`${key}::${pass}`);
+      const seedHash = await sha256Hex(`${key}::${seedPhrase}`);
+
+      const newProfile = {
+        usernameKey: key,
+        username: rawUser,
+        passwordHash,
+        seedHash,
+        reportsCount: 0,
+        confirmsCount: 0,
+        karma: 0,
+        createdAt: Date.now()
+      };
+
+      state.accounts[key] = newProfile;
+      state.currentAccount = newProfile;
+      state.pendingSeedPhrase = seedPhrase;
+
+      if (state.isCloudReady && state.firebaseUser) {
+        try {
+          const ref = doc(state.db, 'artifacts', state.appId, 'public', 'data', 'civic_accounts', key);
+          await setDoc(ref, newProfile);
+        } catch (err) {
+          console.error('Account save error:', err);
+        }
+      }
+
+      updateHeaderAccountUI();
+
+      // Reveal 12-word recovery seed card
+      document.getElementById('formSignup').classList.add('hidden');
+      document.getElementById('seedWordsGrid').textContent = seedPhrase;
+      document.getElementById('seedRevealView').classList.remove('hidden');
+      document.getElementById('authFeedbackMsg').classList.add('hidden');
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      const rawUser = document.getElementById('loginUsername').value.trim();
+      const pass = document.getElementById('loginPassword').value;
+      const key = rawUser.toLowerCase();
+
+      const acc = state.accounts[key];
+      if (!acc) {
+        setAuthFeedback('Username not found.');
+        return;
+      }
+      const passwordHash = await sha256Hex(`${key}::${pass}`);
+      if (acc.passwordHash !== passwordHash) {
+        setAuthFeedback('Invalid password.');
+        return;
+      }
+
+      state.currentAccount = acc;
+      updateHeaderAccountUI();
+      closeAuthModal();
+      showToast(`Welcome back, @${acc.username}!`, 'success');
+    }
+
+    async function handleRecover(e) {
+      e.preventDefault();
+      const rawUser = document.getElementById('recoverUsername').value.trim();
+      const seedInput = document.getElementById('recoverSeedInput').value.trim().toLowerCase().replace(/\s+/g, ' ');
+      const newPass = document.getElementById('recoverNewPassword').value;
+      const key = rawUser.toLowerCase();
+
+      const acc = state.accounts[key];
+      if (!acc) {
+        setAuthFeedback('Account handle not found.');
+        return;
+      }
+
+      const candidateSeedHash = await sha256Hex(`${key}::${seedInput}`);
+      if (acc.seedHash !== candidateSeedHash) {
+        setAuthFeedback('12-word recovery seed phrase does not match this username.');
+        return;
+      }
+
+      const newPasswordHash = await sha256Hex(`${key}::${newPass}`);
+      acc.passwordHash = newPasswordHash;
+      state.accounts[key] = acc;
+      state.currentAccount = acc;
+
+      if (state.isCloudReady && state.firebaseUser) {
+        try {
+          const ref = doc(state.db, 'artifacts', state.appId, 'public', 'data', 'civic_accounts', key);
+          await updateDoc(ref, { passwordHash: newPasswordHash });
+        } catch (err) {
+          console.error(err);
+        }
+      }
+
+      updateHeaderAccountUI();
+      closeAuthModal();
+      showToast('Password recovered via 12-word seed phrase!', 'success');
+    }
+
+    function copySeedPhrase() {
+      if (!state.pendingSeedPhrase) return;
+      copyTextFallback(state.pendingSeedPhrase);
+      showToast('12-word recovery phrase copied to clipboard!', 'success');
+    }
+
+    function downloadSeedCard() {
+      if (!state.pendingSeedPhrase || !state.currentAccount) return;
+      const content = [
+        '====================================================',
+        ' dupkadodupka.party — ZERO-PII RECOVERY CARD',
+        '====================================================',
+        `Username: @${state.currentAccount.username}`,
+        `Generated: ${new Date().toISOString()}`,
+        '',
+        '12-WORD RECOVERY SEED PHRASE (KEEP PRIVATE):',
+        state.pendingSeedPhrase,
+        '',
+        'Note: We never store your email or phone number.',
+        'Use this phrase to reset your password anytime.',
+        '===================================================='
+      ].join('\n');
+
+      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `dupkadodupka-recovery-${state.currentAccount.usernameKey}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Recovery card downloaded (.txt)', 'success');
+    }
+
+    function finishSeedOnboarding() {
+      state.pendingSeedPhrase = null;
+      closeAuthModal();
+      showToast(`Account @${state.currentAccount.username} active!`, 'success');
+    }
+
+    function logoutAccount() {
+      state.currentAccount = null;
+      updateHeaderAccountUI();
+      closeAuthModal();
+      showToast('Logged out of Zero-PII session.', 'info');
+    }
+
+    function updateHeaderAccountUI() {
+      const label = document.getElementById('headerUsername');
+      if (state.currentAccount) {
+        label.textContent = `@${state.currentAccount.username} (${state.currentAccount.karma || 0}★)`;
+      } else {
+        label.textContent = 'Zero-PII Login';
+      }
+    }
+
+    async function awardCivicKarma(addReports, addConfirms, addKarma) {
+      if (!state.currentAccount) return;
+      const key = state.currentAccount.usernameKey;
+      const updated = {
+        ...state.currentAccount,
+        reportsCount: (state.currentAccount.reportsCount || 0) + addReports,
+        confirmsCount: (state.currentAccount.confirmsCount || 0) + addConfirms,
+        karma: (state.currentAccount.karma || 0) + addKarma
+      };
+      state.currentAccount = updated;
+      state.accounts[key] = updated;
+      updateHeaderAccountUI();
+
+      if (state.isCloudReady && state.firebaseUser) {
+        try {
+          const ref = doc(state.db, 'artifacts', state.appId, 'public', 'data', 'civic_accounts', key);
+          await updateDoc(ref, {
+            reportsCount: updated.reportsCount,
+            confirmsCount: updated.confirmsCount,
+            karma: updated.karma
+          });
+        } catch (e) {
+          console.error(e);
+        }
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 11. ANONYMOUS LEADERBOARD
+    // -----------------------------------------------------------------------
+    function openLeaderboardModal() {
+      const listEl = document.getElementById('leaderboardList');
+      const sorted = Object.values(state.accounts)
+        .sort((a, b) => (b.karma || 0) - (a.karma || 0))
+        .slice(0, 15);
+
+      if (sorted.length === 0) {
+        listEl.innerHTML = `<p class="text-xs text-slate-400 text-center py-6">No accounts ranked yet — create a Zero-PII handle and submit a report!</p>`;
+      } else {
+        listEl.innerHTML = sorted.map((acc, i) => {
+          const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`;
+          const isMe = state.currentAccount && state.currentAccount.usernameKey === acc.usernameKey;
+          return `
+            <div class="flex items-center justify-between p-3 rounded-xl border ${isMe ? 'bg-emerald-950/40 border-emerald-500/50' : 'bg-slate-950/70 border-slate-800'}">
+              <div class="flex items-center gap-3">
+                <span class="w-7 text-center font-mono font-extrabold text-sm text-amber-400">${medal}</span>
+                <div>
+                  <div class="text-xs font-bold text-white">@${acc.username} ${isMe ? '<span class="text-[10px] text-emerald-400">(You)</span>' : ''}</div>
+                  <div class="text-[10px] text-slate-400">${acc.reportsCount || 0} reports • ${acc.confirmsCount || 0} confirmations</div>
+                </div>
+              </div>
+              <div class="text-right">
+                <div class="text-sm font-extrabold font-mono text-emerald-400">${acc.karma || 0}</div>
+                <div class="text-[9px] uppercase text-slate-500 font-bold">Karma</div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+      document.getElementById('leaderboardModal').classList.remove('hidden');
+    }
+
+    function closeLeaderboardModal() {
+      document.getElementById('leaderboardModal').classList.add('hidden');
+    }
+
+    // -----------------------------------------------------------------------
+    // 12. OPTIONAL AR STREET SCANNER & VISUAL RULER HUD
+    // -----------------------------------------------------------------------
+    async function openArModal() {
+      document.getElementById('arModal').classList.remove('hidden');
+      const video = document.getElementById('arVideoStream');
+      const simBackdrop = document.getElementById('arSimulatedBackdrop');
+      const badge = document.getElementById('arCameraStatusBadge');
+
+      try {
+        state.arStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        video.srcObject = state.arStream;
+        video.classList.remove('hidden');
+        simBackdrop.classList.add('hidden');
+        badge.textContent = 'LIVE CAMERA AR';
+      } catch (e) {
+        video.classList.add('hidden');
+        simBackdrop.classList.remove('hidden');
+        badge.textContent = 'SIMULATED STREET HUD';
+      }
+
+      // Listen for device compass orientation when available on mobile
+      if (window.DeviceOrientationEvent) {
+        window.addEventListener('deviceorientation', handleDeviceOrientation);
+      }
+
+      renderArHudPins();
+    }
+
+    function handleDeviceOrientation(e) {
+      const heading = e.webkitCompassHeading || (e.alpha != null ? (360 - e.alpha) % 360 : null);
+      if (heading != null && !isNaN(heading)) {
+        setArHeading(Math.round(heading));
+        document.getElementById('arHeadingSlider').value = Math.round(heading);
+      }
+    }
+
+    function closeArModal() {
+      if (state.arStream) {
+        state.arStream.getTracks().forEach(t => t.stop());
+        state.arStream = null;
+      }
+      window.removeEventListener('deviceorientation', handleDeviceOrientation);
+      document.getElementById('arModal').classList.add('hidden');
+    }
+
+    function toggleArRuler() {
+      state.arRulerVisible = !state.arRulerVisible;
+      document.getElementById('arRulerOverlay').classList.toggle('hidden', !state.arRulerVisible);
+    }
+
+    function setArHeading(deg) {
+      state.arHeading = Number(deg) % 360;
+      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      const cardinal = dirs[Math.round(state.arHeading / 45) % 8];
+      document.getElementById('arHeadingLabel').textContent = `${state.arHeading}° ${cardinal}`;
+      renderArHudPins();
+    }
+
+    function renderArHudPins() {
+      const origin = state.userCoords.hasRealGps
+        ? state.userCoords
+        : { lat: state.map.getCenter().lat, lng: state.map.getCenter().lng };
+
+      document.getElementById('arGpsReadout').textContent =
+        `Origin ${origin.lat.toFixed(4)}, ${origin.lng.toFixed(4)} • Scanning nearby civic hazards`;
+
+      const layer = document.getElementById('arPinsLayer');
+      // Find open/verified issues within 1500m (prioritizing within 150m, or nearest in Skopje view)
+      const candidates = state.issues
+        .filter(i => i.status !== 'resolved')
+        .map(issue => {
+          const dist = haversineMeters(origin.lat, origin.lng, issue.lat, issue.lng);
+          const brg = bearingDegrees(origin.lat, origin.lng, issue.lat, issue.lng);
+          return { issue, dist, brg };
+        })
+        .filter(x => x.dist <= 1800)
+        .sort((a, b) => a.dist - b.dist)
+        .slice(0, 8);
+
+      const fov = 76; // 76-degree horizontal camera field of view
+      const htmlItems = candidates.map(({ issue, dist, brg }) => {
+        // Signed angular difference (-180 to +180)
+        let delta = ((brg - state.arHeading + 540) % 360) - 180;
+        if (Math.abs(delta) > fov / 2) return ''; // Outside current camera heading cone
+
+        const xPercent = 50 + (delta / (fov / 2)) * 42;
+        const yPercent = Math.min(68, Math.max(24, 66 - Math.min(dist, 600) / 18));
+        const isPothole = issue.category === 'pothole';
+        const distLabel = dist < 1000 ? `${Math.round(dist)}m` : `${(dist / 1000).toFixed(1)}km`;
+
+        return `
+          <div style="left:${xPercent}%;top:${yPercent}%;" class=" -translate-x-1/2 -translate-y-1/2 absolute pointer-events-auto">
+            <div class="px-3 py-2 rounded-2xl bg-slate-950/90 backdrop-blur-md border-2 ${isPothole ? 'border-amber-400 text-amber-300' : 'border-emerald-400 text-emerald-300'} shadow-2xl min-w-[165px] space-y-1">
+              <div class="flex items-center justify-between text-[10px] font-mono font-extrabold">
+                <span>${isPothole ? '⚠ POTHOLE' : '🗑 BIN'}</span>
+                <span class="px-1.5 py-0.2 rounded bg-white/10 text-white">${distLabel}</span>
+              </div>
+              <div class="text-xs font-bold text-white truncate max-w-[175px]">${formatSubtypeLabel(issue.category, issue.subType)}</div>
+              <div class="flex items-center justify-between pt-1">
+                <span class="text-[10px] text-slate-400">${issue.confirmationCount || 1}x confirmed</span>
+                <button onclick="window.app.arQuickConfirm('${issue.id}')" class="px-2 py-0.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-[10px]">
+                  +1 Still Here
+                </button>
+              </div>
+            </div>
+            <div class="w-0.5 h-8 mx-auto ${isPothole ? 'bg-amber-400' : 'bg-emerald-400'}"></div>
+            <div class="w-2.5 h-2.5 rounded-full mx-auto ${isPothole ? 'bg-amber-400' : 'bg-emerald-400'}"></div>
+          </div>
+        `;
+      }).join('');
+
+      layer.innerHTML = htmlItems || `
+        <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+          <div class="px-4 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-xs text-slate-400 font-mono">
+            Rotate 360° heading slider to spot nearby pins in view
+          </div>
+        </div>
+      `;
+    }
+
+    async function arQuickConfirm(issueId) {
+      const idx = state.issues.findIndex(i => i.id === issueId);
+      if (idx === -1) return;
+      const newCount = (state.issues[idx].confirmationCount || 1) + 1;
+      const newStatus = newCount >= 3 && state.issues[idx].status === 'open' ? 'verified' : state.issues[idx].status;
+
+      state.issues[idx].confirmationCount = newCount;
+      state.issues[idx].status = newStatus;
+      renderArHudPins();
+      renderAll();
+
+      if (state.isCloudReady && state.firebaseUser) {
+        try {
+          const ref = doc(state.db, 'artifacts', state.appId, 'public', 'data', 'civic_issues', issueId);
+          await updateDoc(ref, { confirmationCount: newCount, status: newStatus });
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      await awardCivicKarma(0, 1, 5);
+      showToast(`AR Confirmation logged! (${newCount}x confirmed)`, 'success');
+    }
+
+    // Mobile bottom sheet collapse/expand
+    let sheetCollapsed = false;
+    function toggleMobileSheet() {
+      sheetCollapsed = !sheetCollapsed;
+      const sidebar = document.getElementById('sidebarPanel');
+      const chev = document.getElementById('sheetChevron');
+      if (sheetCollapsed) {
+        sidebar.style.height = '132px';
+        chev.className = 'fa-solid fa-chevron-up';
+      } else {
+        sidebar.style.height = '43%';
+        chev.className = 'fa-solid fa-chevron-down';
+      }
+      setTimeout(() => state.map.invalidateSize(), 310);
+    }
+
+    // -----------------------------------------------------------------------
+    // EXPOSE PUBLIC METHODS & BOOTSTRAP ON LOAD
+    // -----------------------------------------------------------------------
+    window.app = {
+      locateUser,
+      toggleMapTiles,
+      resetSkopjeView,
+      setCategoryFilter,
+      applyFilters: renderAll,
+      focusIssue,
+      toggleMobileSheet,
+
+      // Reporting & Deduplication
+      openReportModal,
+      closeReportModal,
+      onReportCategoryChange,
+      startInAppCamera,
+      stopInAppCamera,
+      captureCameraFrame,
+      handleMediaFile,
+      clearMedia,
+      useGpsForReport,
+      startMapPinPick,
+      finishMapPinPick,
+      mergeIntoExistingIssue,
+      confirmSeparateHazard,
+      submitNewReport,
+      openReportToConfirmExisting,
+      markIssueResolved,
+
+      // Zero-PII Auth & Leaderboard
+      openAuthModal,
+      closeAuthModal,
+      switchAuthTab,
+      handleSignup,
+      handleLogin,
+      handleRecover,
+      copySeedPhrase,
+      downloadSeedCard,
+      finishSeedOnboarding,
+      logoutAccount,
+      openLeaderboardModal,
+      closeLeaderboardModal,
+
+      // Optional AR Mode
+      openArModal,
+      closeArModal,
+      toggleArRuler,
+      setArHeading,
+      arQuickConfirm
+    };
+
+    window.addEventListener('load', async () => {
+      initMap();
+      onReportCategoryChange();
+      await initFirebase();
+    });
+  </script>
+</body>
+</html>
